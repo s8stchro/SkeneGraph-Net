@@ -27,10 +27,10 @@
   ],
   "related_identifiers": [
     {
-      "relation": "references",
+      "relation": "obsoletes",
       "identifier": "10.5281/zenodo.18505804",
       "scheme": "doi",
-      "resource_type": "dataset"
+      "resource_type": "software"
     },
     {
       "relation": "references",
