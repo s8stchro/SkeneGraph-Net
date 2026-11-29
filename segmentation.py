@@ -350,6 +350,7 @@ def _segment_by_seq(play: PlayData, level: int) -> List[Segment]:
             presence.setdefault(k, set()).update(item.who)
             speeches_in.setdefault(k, []).append(item)
 
+    prefix = "large-seq" if level == 2 else "middle-seq"
     segments: List[Segment] = []
     for idx, d in enumerate(divs):
         k = key_of_div(d)
@@ -361,7 +362,7 @@ def _segment_by_seq(play: PlayData, level: int) -> List[Segment]:
             present.update(sp.who)
         seg = Segment(
             id=idx + 1,                              # 1-indexed segment ids
-            label=f"{'large-seq' if level == 2 else 'middle-seq'}-{idx + 1}-{d.label}",
+            label=f"{prefix}-{idx + 1}-{d.label}",
             characters_present=present,
             speeches=speeches,
             crossings=crossings_in.get(k, []),

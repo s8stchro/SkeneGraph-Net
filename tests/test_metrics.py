@@ -15,7 +15,8 @@ from metrics import (_gini, _safe_eigenvector, compute_demographics,
                      compute_segment_indices, compute_speech_distribution,
                      compute_temporal_gini)
 from network import build_static
-from segmentation import segment_middle_seq, segment_stage_directions
+from segmentation import (SEGMENTERS, segment_middle_seq,
+                          segment_stage_directions)
 
 METRIC_KEYS = {
     "id", "name", "size", "numEdges", "density", "averageDegree",
@@ -108,6 +109,19 @@ def test_triangle_has_known_metrics():
     assert m["averageClustering"] == pytest.approx(1.0)
     assert m["numConnectedComponents"] == 1
 
+
+def test_path_metrics_take_every_component_as_dracor_does():
+    """A path a-b-c beside an edge d-e: four connected pairs at distances
+    1, 1, 2 and 1.  dracor-metrics averages them (5/4); the largest component
+    alone would give 4/3."""
+    import networkx as nx
+    G = nx.Graph()
+    G.add_edges_from([("a", "b"), ("b", "c"), ("d", "e")])
+    G.add_node("f")
+    m = compute_metrics(G)
+    assert m["diameter"] == 2
+    assert m["averagePathLength"] == pytest.approx(1.25)
+    assert m["numConnectedComponents"] == 3
 
 def test_average_clustering_is_the_mean_of_the_per_character_values(demo_metrics):
     """The play-level figure and the per-character column are the same
@@ -303,13 +317,45 @@ def test_the_top_speaker_does_not_depend_on_set_iteration_order(tiny_play):
 # Demographics
 # ---------------------------------------------------------------------------
 
-def test_demographics_partition_the_cast(demo_play):
-    dem = compute_demographics(demo_play)
-    total = len(demo_play.characters)
+@pytest.mark.parametrize("spine", ["sd", "middle-seq", "large-seq"])
+def test_demographics_partition_the_cast(demo_play, demo_segments, spine):
+    """Every count runs over the same cast: the full model's node set."""
+    segs = demo_segments[spine]
+    dem = compute_demographics(demo_play, segs)
+    total = build_static(segs, demo_play.characters).number_of_nodes()
     assert dem["speakers"] + dem["mutes"] == total
     assert dem["individuals"] + dem["collectives"] == total
     assert sum(dem["sex"].values()) == total
     assert sum(dem["nature"].values()) == total
+
+
+def test_a_figure_who_enters_no_segment_is_not_counted(tiny_play):
+    """The cast is whoever enters a segment, not whoever is declared.
+
+    A `crossing` leaves the stage state unchanged, so its figure is a node of
+    no graph; a person declared and never brought on is none either.  Both
+    were counted as mutes, so the speaker / mute counts answered for figures
+    the networks never held and speakers + mutes exceeded the order.
+    """
+    play = tiny_play(
+        ["a", "b", "fetcher", "absent"],
+        stage(move("entrance", "a b"))
+        + sp("a", "one two")
+        + stage(move("crossing", "fetcher", ana="#fetch-prop"))
+        + sp("a", "three")
+        + stage(move("exit", "a b")),
+    )
+    for name, segmenter in SEGMENTERS.items():
+        segs = segmenter(play)
+        if not segs:
+            continue                      # no milestones in this play
+        dem = compute_demographics(play, segs)
+        assert (dem["speakers"], dem["mutes"]) == (1, 1), name
+        assert dem["individuals"] == 2, name
+        assert sum(dem["sex"].values()) == 2, name
+        assert sum(dem["nature"].values()) == 2, name
+        assert dem["speakers"] + dem["mutes"] == \
+            build_static(segs, play.characters).number_of_nodes(), name
 
 
 def test_mixed_is_counted_apart_from_unspecified(tiny_play):
@@ -319,26 +365,28 @@ def test_mixed_is_counted_apart_from_unspecified(tiny_play):
     say the question does not arise or was not recorded.  Bucketing them
     together discarded a distinction the encoding takes trouble to make.
     """
-    play = tiny_play(["a", "b", "c"], sp("a", "one"))
+    play = tiny_play(["a", "b", "c"],
+                     stage(move("entrance", "a b c")) + sp("a", "one"))
     play.characters["a"].sex = "mixed"
     play.characters["b"].sex = "irrelevant"
     play.characters["c"].sex = None
-    dem = compute_demographics(play)
+    dem = compute_demographics(play, segment_stage_directions(play))
     assert dem["sex"]["mixed"] == 1
     assert dem["sex"]["unspecified"] == 2
     assert sum(dem["sex"].values()) == len(play.characters)
 
 
-def test_collective_speakers_is_an_intersection(demo_play):
-    dem = compute_demographics(demo_play)
+def test_collective_speakers_is_an_intersection(demo_play, demo_segments):
+    dem = compute_demographics(demo_play, demo_segments["sd"])
     expected = sum(1 for c in demo_play.characters.values()
                    if c.is_collective and not c.is_mute)
     assert dem["collective_speakers"] == expected
 
 
-def test_excluding_mutes_changes_the_counts(demo_play):
-    with_mutes = compute_demographics(demo_play, include_mutes=True)
-    without = compute_demographics(demo_play, include_mutes=False)
+def test_excluding_mutes_changes_the_counts(demo_play, demo_segments):
+    segs = demo_segments["sd"]
+    with_mutes = compute_demographics(demo_play, segs, include_mutes=True)
+    without = compute_demographics(demo_play, segs, include_mutes=False)
     assert without["mutes"] == 0
     assert without["speakers"] == with_mutes["speakers"]
 

@@ -24,9 +24,9 @@ The structure of the output JSON mirrors the response of DraCor's
     ]
   }
 
-Diameter and average path length are computed on the largest connected
-component when the graph is disconnected, which is the convention DraCor
-uses.  The two per-node fields DraCor's endpoint does not carry --
+Diameter and average path length are taken over all pairs of characters
+connected by a path, whatever component they lie in, as DraCor's metrics
+service computes them; pairs in different components do not enter.  The two per-node fields DraCor's endpoint does not carry --
 `clustering` and `triangles` -- are the local counterparts of
 `averageClustering`, computed as NetworkX computes them.
 
@@ -54,13 +54,6 @@ log = logging.getLogger("SkeneGraph-Net.metrics")
 if TYPE_CHECKING:
     from parser import PlayData
     from segmentation import Segment
-
-
-def _largest_component(G: nx.Graph) -> nx.Graph:
-    if G.number_of_nodes() == 0 or nx.is_connected(G):
-        return G
-    nodes = max(nx.connected_components(G), key=len)
-    return G.subgraph(nodes).copy()
 
 
 _numpy_solver_reported = False
@@ -179,18 +172,13 @@ def compute_metrics(G: nx.Graph, play_id: str = "", play_name: str = "") -> Dict
             [nid for nid, d in degrees.items() if d == max_deg]
         )
 
-    # Diameter / avg path length over largest component (DraCor convention).
+    # Diameter / avg path length over every connected pair (DraCor's rule):
+    # pairs in different components have no distance and are left out.
     if m > 0:
-        H = _largest_component(G)
-        if H.number_of_nodes() >= 2:
-            try:
-                metrics["diameter"] = int(nx.diameter(H))
-            except nx.NetworkXError:
-                metrics["diameter"] = 0
-            try:
-                metrics["averagePathLength"] = float(nx.average_shortest_path_length(H))
-            except nx.NetworkXError:
-                metrics["averagePathLength"] = 0.0
+        lengths = [d for _, dist in nx.all_pairs_shortest_path_length(G)
+                   for d in dist.values() if d > 0]
+        metrics["diameter"] = int(max(lengths))
+        metrics["averagePathLength"] = float(sum(lengths) / len(lengths))
 
     # Centralities.
     if m > 0:
@@ -259,7 +247,8 @@ def _gini(values: List[float], include_zeros: bool = False) -> float:
     return (2 * cum) / (n * total) - (n + 1) / n
 
 
-def compute_demographics(play: "PlayData", include_mutes: bool = True) -> Dict:
+def compute_demographics(play: "PlayData", segments: List["Segment"],
+                         include_mutes: bool = True) -> Dict:
     """Cast composition counts.
 
     The two requested count-pairs:
@@ -267,6 +256,14 @@ def compute_demographics(play: "PlayData", include_mutes: bool = True) -> Dict:
         individuals / collectives
     plus sex (male / female / mixed / unspecified) and nature
     (human / divine / animal / concept / other).
+
+    Counted over the characters who enter at least one of ``segments``, the
+    cast the graphs draw their nodes from, and not over every <listPerson>
+    entry.  The two differ wherever a declared figure joins no segment: one
+    whose only stage event is a `crossing`, or a person declared and never
+    brought on.  Such a figure is a node of no graph, so it is not a mute of
+    the speaker / mute counts either -- one rule decides who belongs to the
+    cast, and the graphs and these counts both follow it.
 
     When ``include_mutes`` is False, mute characters are excluded from every
     bucket (the mute toggle in the dashboard should drive this).
@@ -277,7 +274,13 @@ def compute_demographics(play: "PlayData", include_mutes: bool = True) -> Dict:
     sex = {"male": 0, "female": 0, "mixed": 0, "unspecified": 0}
     nature = {"human": 0, "divine": 0, "animal": 0, "concept": 0, "other": 0}
 
+    cast: Set[str] = set()
+    for seg in segments:
+        cast |= seg.characters_present | seg.speakers
+
     for ch in play.characters.values():
+        if ch.id not in cast:
+            continue
         if ch.is_mute and not include_mutes:
             continue
         if ch.is_mute:

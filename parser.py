@@ -20,11 +20,17 @@ from typing import Dict, List, Optional, Set
 
 from lxml import etree
 
+import dracor
+
 log = logging.getLogger("SkeneGraph-Net.parser")
 
 NS = {"tei": "http://www.tei-c.org/ns/1.0"}
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+# In-memory mark on the elements DraCor treats as segments (see `dracor.py`);
+# never written back to a file.
+DRACOR_SEGMENT = "{urn:skenegraph-net}dracor-segment"
+DRACOR_OUTER = "{urn:skenegraph-net}dracor-outer"
 
 
 @dataclass
@@ -166,9 +172,13 @@ class Div:
     pos: int                  # document order index
     parent_large_seq_id: Optional[str] = None
     parent_large_seq_type: Optional[str] = None
+    # A DraCor segment's title, built from the <head>s as DraCor builds it.
+    title: Optional[str] = None
 
     @property
     def label(self) -> str:
+        if self.title:
+            return self.title
         parts = []
         if self.type:
             parts.append(self.type)
@@ -221,6 +231,9 @@ class PlayData:
     large_seqs: List[Div] = field(default_factory=list)
     middle_seqs: List[Div] = field(default_factory=list)
     relations: List[Relation] = field(default_factory=list)
+    # Read from a DraCor file (`dracor.py`): speech and DraCor's segments
+    # only, no stage events.
+    is_dracor: bool = False
 
 
 def _refs(s: Optional[str]) -> Set[str]:
@@ -756,7 +769,7 @@ def _classify_mutes(play: PlayData) -> None:
         ch.is_mute = cid not in spoke
 
 
-def _walk_body(root, play: PlayData) -> None:
+def _walk_body(root, play: PlayData, dracor_segments: bool = False) -> None:
     """Single document-order walk through <body> collecting moves, speeches and div boundaries.
 
     `pos` is incremented for every move, speech and div element so the three
@@ -785,11 +798,71 @@ def _walk_body(root, play: PlayData) -> None:
     bare_lines: List[int] = []
 
     sp_depth = 0  # so we don't double-walk into <sp>'s descendants
+    seg_stack: List[tuple] = []   # DraCor segments open around the walk
+    outer_stack: List[tuple] = []  # and the divisions above them
+    nested_segments = 0
 
     for event, elem in etree.iterwalk(body, events=("start", "end")):
         name = _local(elem)
+        # DraCor's segments (marked by `parse_play`) are middle-seq units,
+        # and the divisions above them (acts), where a play has them,
+        # large-seq units; a one-level GreekDraCor play's segments are
+        # marked as large-seq units.  Each opens on the element's start and closes on
+        # its end, so speech outside a segment belongs to none, as in DraCor.
+        # A segment nested in another is a unit of its own; the outer one
+        # resumes after it.  An element can be both (a prologue beside the
+        # acts): it opens as a large unit first and closes as one last.
+        if dracor_segments and isinstance(elem.tag, str):
+            is_outer = elem.get(DRACOR_OUTER) is not None
+            is_seg = elem.get(DRACOR_SEGMENT) is not None
+            if event == "start" and is_outer:
+                # GreekDraCor's segments are large-seq units, and may nest.
+                if outer_stack:
+                    nested_segments += 1
+                outer_stack.append((cur_large_seq_pos, cur_large_seq_id,
+                                    cur_large_seq_type))
+                pos += 1
+                cur_large_seq_pos = pos
+                cur_large_seq_id = elem.get(XML_ID)
+                cur_large_seq_type = elem.get("subtype") or elem.get("type")
+                play.large_seqs.append(Div(
+                    level=2,
+                    xml_id=cur_large_seq_id,
+                    n=elem.get("n"),
+                    type=cur_large_seq_type,
+                    pos=cur_large_seq_pos,
+                    title=dracor.segment_title(elem),
+                ))
+            if is_seg:
+                if event == "start":
+                    if seg_stack:
+                        nested_segments += 1
+                    seg_stack.append((cur_middle_seq_pos, cur_middle_seq_id))
+                    pos += 1
+                    cur_middle_seq_pos = pos
+                    cur_middle_seq_id = elem.get(XML_ID)
+                    play.middle_seqs.append(Div(
+                        level=3,
+                        xml_id=cur_middle_seq_id,
+                        n=elem.get("n"),
+                        type=elem.get("subtype") or elem.get("type"),
+                        pos=cur_middle_seq_pos,
+                        parent_large_seq_id=cur_large_seq_id,
+                        parent_large_seq_type=cur_large_seq_type,
+                        title=dracor.segment_title(elem),
+                    ))
+                else:
+                    cur_middle_seq_pos, cur_middle_seq_id = seg_stack.pop()
+            if event == "end" and is_outer:
+                (cur_large_seq_pos, cur_large_seq_id,
+                 cur_large_seq_type) = outer_stack.pop()
         if event == "start":
-            if name == "milestone":
+            if dracor_segments and name in ("milestone", "move"):
+                # A DraCor file is read for its speech and DraCor's own
+                # segments: SkeneGraph's segment milestones and TEI <move>,
+                # should a file carry them, are not read.
+                pass
+            elif name == "milestone":
                 # Segmentation milestones: an empty point that opens a unit
                 # running until the next milestone of the same level.
                 # unit="large-seq" opens a coarse (act-like) unit, "middle-seq"
@@ -900,6 +973,12 @@ def _walk_body(root, play: PlayData) -> None:
             elif name == "sp":
                 sp_depth -= 1
 
+    if nested_segments:
+        log.warning(
+            "%d DraCor segment(s) stand inside another segment; each is "
+            "read as a unit of its own and the outer segment resumes after "
+            "it, where DraCor counts the inner speeches in both",
+            nested_segments)
     if bare_lines:
         log.warning(
             "%d move(s) stand outside any <stage> (first at line %s); the "
@@ -1079,6 +1158,8 @@ def parse_play(file_path: str | Path) -> PlayData:
     xml_parser = etree.XMLParser(resolve_entities="internal", no_network=True)
     tree = etree.parse(file_path, xml_parser)
     root = tree.getroot()
+    if dracor.is_dracor(root):
+        return _parse_dracor(root, play)
     _extract_metadata(root, play, file_path)
     _extract_characters(root, play)
     _extract_relations(root, play)
@@ -1108,6 +1189,44 @@ def parse_play(file_path: str | Path) -> PlayData:
     # annotated; on an unannotated file it would have marked a chorus while
     # leaving its own halves unmarked, which is the failure the annotation
     # was introduced to end.
+    return play
+
+
+def _parse_dracor(root, play: PlayData) -> PlayData:
+    """A DraCor file: persons, speeches and DraCor's segments.
+
+    The checks of the stage-event annotation are not run: the file has none,
+    so each would report every speech.  Relations are not read either; only
+    `partOf` is used downstream, and DraCor does not record it.
+    """
+    play.is_dracor = True
+    dracor.extract_metadata(root, play)
+    play.genre = _extract_genre(root)
+    dracor.extract_characters(root, play, Character)
+    segments = dracor.segment_divs(root)
+    outer = dracor.outer_divisions(segments)
+    if not outer and dracor.corpus_of(root) in dracor.PARTS_CORPORA:
+        # One level of structural parts (GreekDraCor): large-seq.
+        for el in segments:
+            el.set(DRACOR_OUTER, "")
+    else:
+        for el in segments:
+            el.set(DRACOR_SEGMENT, "")
+        for el in outer:
+            el.set(DRACOR_OUTER, "")
+    _walk_body(root, play, dracor_segments=True)
+    _classify_mutes(play)
+    _validate_references(play)
+    # DraCor's segments are the finest level the play has.
+    outside = [s for s in play.speeches
+               if (s.middle_seq_pos if play.middle_seqs
+                   else s.large_seq_pos) is None]
+    if outside:
+        log.warning(
+            "%d speech(es) (%d words, first at line %s) stand outside every "
+            "DraCor segment and are not counted in any segment",
+            len(outside), sum(s.attributed_words for s in outside),
+            outside[0].source_line)
     return play
 
 

@@ -41,7 +41,9 @@ def compute_fingerprint(play) -> Dict[str, object]:
     fp["play.partof_relations"] = sum(1 for r in play.relations
                                       if r.name == "partOf")
 
-    dem = compute_demographics(play)
+    # Over the sd spine; the three spines hold the same cast in a play whose
+    # content all stands inside its milestones.
+    dem = compute_demographics(play, SEGMENTERS["sd"](play))
     for key in ("speakers", "mutes", "individuals", "collectives",
                 "collective_speakers"):
         fp[f"demographics.{key}"] = dem[key]

@@ -55,6 +55,9 @@ from typing import Dict, List, Optional
 
 # Local modules (run from the SkeneGraph-Net directory).
 from parser import parse_play
+from lxml import etree
+
+from dracor import file_is_dracor, is_dracor
 from segmentation import SEGMENTERS, fold_for_model
 from network import (
     build_static, build_dynamic_spell_graph, build_dynamic, _kept_characters,
@@ -88,6 +91,28 @@ EXPORT_MODELS = ("full", "p-speaking", "s-speaking")
 DEFAULT_EXPORT_MODEL = "full"
 
 
+class UnrecognisedFile(ValueError):
+    """A TEI file that is neither a DraCor file nor a SkeneGraph file."""
+
+
+def follows_a_schema(path: Path) -> bool:
+    """Whether the file is a DraCor file or a SkeneGraph file.
+
+    A SkeneGraph file records stage events as <move>.  A file with neither
+    DraCor's mark nor a single <move> follows neither schema: read as
+    SkeneGraph, it would put the whole cast on stage at once.  A file that
+    cannot be read passes, so that parsing reports why.
+    """
+    try:
+        root = etree.parse(str(path), etree.XMLParser(
+            resolve_entities=False, no_network=True)).getroot()
+    except (etree.XMLSyntaxError, OSError):
+        return True
+    return is_dracor(root) or root.find(
+        ".//{http://www.tei-c.org/ns/1.0}body"
+        "//{http://www.tei-c.org/ns/1.0}move") is not None
+
+
 def analyze_one(
     xml_path: Path,
     seg_modes: List[str],
@@ -106,7 +131,26 @@ def analyze_one(
     `allocate_play_dir`).  A single-play run passes none: there is nobody
     else to collide with but an earlier run, which the marker file catches."""
     log.info("Parsing %s", xml_path.name)
+    if not follows_a_schema(xml_path):
+        raise UnrecognisedFile(
+            f"{xml_path.name} is neither a DraCor file (no DraCor mark: "
+            '<TEI type="dracor">, <publisher xml:id="dracor"> or a '
+            "dracor.org/entity link) nor a SkeneGraph file (no <move>)")
     play = parse_play(xml_path)
+    if play.is_dracor:
+        # DraCor's segments are read into middle-seq and, where the play has
+        # them, the divisions above them (acts) into large-seq; there is no
+        # stage-direction spine.  The three network models are still
+        # computed, and coincide: without stage events and mute persons,
+        # being on stage in a segment is speaking in it.
+        available = ((["large-seq"] if play.large_seqs else [])
+                     + (["middle-seq"] if play.middle_seqs else []))
+        chosen = [m for m in seg_modes if m in available]
+        if chosen != seg_modes:
+            log.info("  DraCor file: %s not available, analysed with %s",
+                     ", ".join(m for m in seg_modes if m not in available),
+                     ", ".join(chosen or available))
+        seg_modes = chosen or available
     log.info(
         "  characters=%d  moves=%d  speeches=%d  large-seq=%d  middle-seq=%d  relations=%d",
         len(play.characters), len(play.moves), len(play.speeches),
@@ -213,7 +257,8 @@ def analyze_one(
         metrics["segment_cast"] = seg_cast
         metrics["num_segments"] = len(segments)
         metrics["edge_weight"] = edge_weight
-        metrics["demographics"] = compute_demographics(source_play, include_mutes=inc_mutes)
+        metrics["demographics"] = compute_demographics(source_play, segments,
+                                                       include_mutes=inc_mutes)
         metrics["speech_distribution"] = compute_speech_distribution(source_play)
         metrics["segment_indices"] = compute_segment_indices(segments, kept,
                                                              seg_cast)
@@ -377,14 +422,18 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     seg_modes = (["sd", "large-seq", "middle-seq"] if args.seg == "all" else [args.seg])
     out_root = Path(args.out)
     out_root.mkdir(parents=True, exist_ok=True)
-    summary = analyze_one(
-        xml_path=Path(args.file),
-        seg_modes=seg_modes,
-        out_root=out_root,
-        export_model=args.export_model,
-        edge_weight=args.weight,
-        make_dashboard=not args.no_dashboard,
-    )
+    try:
+        summary = analyze_one(
+            xml_path=Path(args.file),
+            seg_modes=seg_modes,
+            out_root=out_root,
+            export_model=args.export_model,
+            edge_weight=args.weight,
+            make_dashboard=not args.no_dashboard,
+        )
+    except UnrecognisedFile as exc:
+        log.error("%s; nothing was analysed.", exc)
+        return 1
     if summary is None:
         # Nothing was written but the directory's marker: a script calling
         # this must not read the run as a success.
@@ -467,6 +516,15 @@ def cmd_corpus(args: argparse.Namespace) -> int:
     else:
         log.info("Found %d plays across %d paths", len(files), len(args.paths))
 
+    # A corpus is read one way: DraCor files carry speech only, SkeneGraph
+    # files stage events too, and the corpus charts share their scales.
+    kinds = {f: file_is_dracor(f) for f in files}
+    if len(set(kinds.values())) > 1:
+        dracor_files = sorted(f.name for f, d in kinds.items() if d)
+        log.error("The corpus mixes DraCor files (%s) with SkeneGraph files; "
+                  "analyse them as two corpora.", ", ".join(dracor_files))
+        return 1
+
     summaries: List[dict] = []
     failures: List[str] = []
     claimed_dirs: Dict[str, str] = {}
@@ -483,6 +541,9 @@ def cmd_corpus(args: argparse.Namespace) -> int:
             )
             if s is not None:
                 summaries.append(s)
+        except UnrecognisedFile as exc:
+            log.error("%s; it is left out of the corpus.", exc)
+            failures.append(f.name)
         except Exception as exc:
             log.exception("Failed on %s: %s", f.name, exc)
             failures.append(f.name)
@@ -497,6 +558,8 @@ def cmd_corpus(args: argparse.Namespace) -> int:
             "plays": summaries,
             "authors": authors,
         }
+        if any(kinds.values()):
+            corpus_data["is_dracor"] = True
         dash_path = out_root / "corpus_dashboard.html"
         write_corpus_dashboard(corpus_data, dash_path)
         log.info("Corpus dashboard -> %s", dash_path)

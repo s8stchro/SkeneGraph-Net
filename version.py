@@ -8,6 +8,11 @@ graphic in an article can be traced to the build that drew it.
 Keep in step with `CITATION.cff` and `.zenodo.json`, which cannot import.
 """
 
-__version__ = "2.0.0"
+# A `.dev0` suffix marks the working tree between releases: the code already
+# differs from the last release, so a figure exported now must not carry that
+# release's number.  An `rcN` suffix marks a release candidate, tagged on
+# GitHub (`v2.1.0-rc.1`) but not deposited on Zenodo.  Both are dropped when
+# the version is released (CHANGELOG).
+__version__ = "2.1.0rc1"
 
 __all__ = ["__version__"]

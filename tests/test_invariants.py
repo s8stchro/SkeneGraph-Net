@@ -22,7 +22,8 @@ import pytest
 
 from aggregation import absorb_silent_parts, aggregate_play
 from conftest import APP_DIR
-from metrics import compute_metrics, compute_speech_distribution
+from metrics import (compute_demographics, compute_metrics,
+                     compute_speech_distribution)
 from network import _kept_characters, build_static
 from parser import PlayData, parse_play
 from segmentation import SEGMENTERS, fold_for_model
@@ -103,6 +104,19 @@ def graph_nodes_are_the_models_kept_cast(c: Config) -> None:
     assert set(c.graph.nodes()) == c.kept, c.label
 
 
+def cast_composition_counts_the_graphs_nodes(c: Config) -> None:
+    """Section 3 counts the characters who enter a segment, so each of its
+    partitions sums to the order of the graph, in every model: a figure the
+    graph does not hold (one seen only in a `crossing`) is counted nowhere."""
+    dem = compute_demographics(c.play, c.segments,
+                               include_mutes=c.graph.graph["include_mutes"])
+    order = c.graph.number_of_nodes()
+    assert dem["speakers"] + dem["mutes"] == order, c.label
+    assert dem["individuals"] + dem["collectives"] == order, c.label
+    assert sum(dem["sex"].values()) == order, c.label
+    assert sum(dem["nature"].values()) == order, c.label
+
+
 def edge_bookkeeping_is_self_consistent(c: Config) -> None:
     by_id = {s.id: s for s in c.segments}
     for u, v, d in c.graph.edges(data=True):
@@ -148,20 +162,28 @@ def an_edgeless_graph_has_no_distances(c: Config) -> None:
 
 
 def the_path_length_identity_holds_where_the_panel_claims_it(c: Config) -> None:
-    """Section 1 states <d> = 2 - d' wherever D <= 2 and |V'| >= 2.
-
-    Both bounds matter: d' is the largest component's density and not the
-    panel's, which is the whole graph's, and a single-vertex component has no
-    distance to average -- the app gives it 0 where 2 - d' would give 2.
-    """
+    """Section 1 states <d> = 2 - |E|/|P| wherever D <= 2, P being the pairs
+    joined by a path.  Within a component of n vertices there are n(n-1)/2
+    such pairs, and an isolated character contributes none."""
     m = c.metrics
     if m["numEdges"] == 0 or m["diameter"] > 2:
         return
-    nodes = max(nx.connected_components(c.graph), key=len)
-    if len(nodes) < 2:
+    pairs = sum(len(k) * (len(k) - 1) // 2
+                for k in nx.connected_components(c.graph))
+    assert m["averagePathLength"] == pytest.approx(
+        2 - m["numEdges"] / pairs), c.label
+
+
+def path_metrics_follow_dracor_over_connected_pairs(c: Config) -> None:
+    """Diameter and <d> over every pair joined by a path, in all components,
+    as dracor-metrics computes them."""
+    lengths = [d for _, dist in nx.all_pairs_shortest_path_length(c.graph)
+               for d in dist.values() if d > 0]
+    if not lengths:
         return
-    d_prime = nx.density(c.graph.subgraph(nodes))
-    assert m["averagePathLength"] == pytest.approx(2 - d_prime), c.label
+    assert c.metrics["diameter"] == max(lengths), c.label
+    assert c.metrics["averagePathLength"] == pytest.approx(
+        sum(lengths) / len(lengths)), c.label
 
 
 PROPERTIES = [
@@ -170,11 +192,13 @@ PROPERTIES = [
     segment_totals_reconcile_with_the_play_total,
     casts_name_only_declared_characters,
     graph_nodes_are_the_models_kept_cast,
+    cast_composition_counts_the_graphs_nodes,
     edge_bookkeeping_is_self_consistent,
     metrics_are_derivable_from_the_graph,
     centralities_stay_in_range,
     an_edgeless_graph_has_no_distances,
     the_path_length_identity_holds_where_the_panel_claims_it,
+    path_metrics_follow_dracor_over_connected_pairs,
 ]
 
 

@@ -44,6 +44,7 @@ from typing import Dict, List
 
 import networkx as nx  # noqa: F401  (re-export of types used by callers)
 
+import dracor
 from aggregation import aggregatable_groups
 from segmentation import active_span
 # One definition of each, shared with the per-play dashboard: an escape
@@ -192,6 +193,8 @@ def extract_play_summary(
         "composition": composition,
         "segmentations": {},
     }
+    if getattr(play, "is_dracor", False):
+        summary["dracor_notes"] = dracor.level_notes(play)
     for mode, r in results.items():
         m = r["metrics"]
         segs = r["segments"]
@@ -485,6 +488,16 @@ main {{ padding: 12px 16px; }}
 .tabs button.tab.active {{ background: var(--accent); color: white;
   border-color: var(--accent); }}
 .tabs button.tab:hover:not(.active) {{ background: #f0f0f0; }}
+/* A DraCor file: what SkeneGraph files offer and the file cannot is shown,
+   greyed and disabled. */
+.tabs button.tab .tab-note {{ display: block; font-size: 10px;
+  font-style: italic; opacity: 0.8; }}
+/* A tab keeps its name and note on one line each. */
+.tabs button.tab {{ white-space: nowrap; flex-shrink: 0; }}
+.tabs button.tab:disabled {{ color: #bbb; background: var(--panel);
+  cursor: not-allowed; }}
+.inactive {{ opacity: 0.45; cursor: not-allowed; }}
+.inactive * {{ cursor: not-allowed; }}
 .tabs .label {{ margin-left: auto; font-size: 12px; color: var(--muted);
   font-style: italic; }}
 .panel {{ background: var(--panel); border: 1px solid var(--border);
@@ -846,6 +859,18 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
 
 <script>
 const DATA = {data_json};
+// A corpus of DraCor files: one spine (DraCor's segments, held under
+// "large-seq") and one network per play, the co-speaking one.
+const IS_DRACOR = !!DATA.is_dracor;
+// What each level holds in DraCor's encoding, over the corpus's plays:
+// "the segments DraCor uses", "DraCor: acts", or both where plays differ.
+const DRACOR_NOTES = {{}};
+for (const p of DATA.plays || []) {{
+  for (const [m, n] of Object.entries(p.dracor_notes || {{}})) {{
+    const seen = (DRACOR_NOTES[m] || "").split(" / ").filter(Boolean);
+    if (!seen.includes(n)) DRACOR_NOTES[m] = seen.concat([n]).join(" / ");
+  }}
+}}
 
 // Dashboard-internal key for state Sets / Maps.  The drill-down href is
 // the one field guaranteed distinct: the writer allocates each play a
@@ -867,8 +892,11 @@ const AVAILABLE_MODES = MODE_ORDER.filter(m =>
 // Labels and details for the three mute modes -- single source of truth
 // for the active-filters chip strip, hint text, and the radio fieldset.
 const MUTE_MODE_LABELS = {{
-  "full":       {{ label: "stage co-presence",
-                   detail: "all on-stage characters as nodes" }},
+  "full":       IS_DRACOR
+                ? {{ label: "co-speaking",
+                     detail: "characters who speak in the same segment" }}
+                : {{ label: "stage co-presence",
+                     detail: "all on-stage characters as nodes" }},
   "p-speaking": {{ label: "speaking cast on play level",
                    detail: "drop play-level mutes" }},
   "s-speaking": {{ label: "speaking cast on segment level",
@@ -883,8 +911,10 @@ const MUTE_MODE_LABELS = {{
 // carries none of it.  See figure_export.py.
 const SEG_LABELS_LONG = {{
   "sd": "stage-direction segmentation",
-  "large-seq": "large-sequence segmentation",
-  "middle-seq": "middle-sequence segmentation",
+  "large-seq": "large-sequence segmentation"
+               + (DRACOR_NOTES["large-seq"] ? " (" + DRACOR_NOTES["large-seq"] + ")" : ""),
+  "middle-seq": "middle-sequence segmentation"
+               + (DRACOR_NOTES["middle-seq"] ? " (" + DRACOR_NOTES["middle-seq"] + ")" : ""),
 }};
 function figureProvenance(panel) {{
   const ml = MUTE_MODE_LABELS[STATE.muteMode] || MUTE_MODE_LABELS.full;
@@ -975,8 +1005,10 @@ function figureComparisonRows() {{
            header: header, rows: rows }};
 }}
 
+// A DraCor corpus opens on DraCor's own segments.
 const STATE = {{
-  seg: AVAILABLE_MODES[0] || "sd",
+  seg: (IS_DRACOR && AVAILABLE_MODES.includes("middle-seq"))
+    ? "middle-seq" : (AVAILABLE_MODES[0] || "sd"),
   // Three-state network model.  See dashboard.py for the orthogonal
   // (include_mutes, segment_cast) axes underneath: stage = (T, presence);
   // p-speaking = (F, stage); s-speaking = (F, speaking).  The radio
@@ -1174,12 +1206,19 @@ function renderPlaysSelector() {{
 // -------------------------------------------------------------------- tabs
 function renderTabs() {{
   const tabs = d3.select("#seg-tabs");
-  const labels = {{ sd: "Stage directions", "large-seq": "large-seq", "middle-seq": "middle-seq" }};
+  const labels = {{ sd: "Stage directions", "large-seq": "large-seq",
+                   "middle-seq": "middle-seq" }};
+  // A DraCor corpus shows every segmentation; those no play has are disabled.
   tabs.selectAll("button.tab")
-    .data(AVAILABLE_MODES, d => d)
+    .data(IS_DRACOR ? MODE_ORDER : AVAILABLE_MODES, d => d)
     .join(
       enter => enter.insert("button", ".label").attr("class", "tab")
         .text(d => labels[d] || d)
+        .call(b => b.filter(d => DRACOR_NOTES[d]).append("span")
+          .attr("class", "tab-note").text(d => DRACOR_NOTES[d]))
+        .property("disabled", d => !AVAILABLE_MODES.includes(d))
+        .attr("title", d => AVAILABLE_MODES.includes(d) ? null
+                            : "not available for these DraCor files")
         .on("click", (_, d) => {{ STATE.seg = d; render(); }}),
       update => update,
       exit => exit.remove()
@@ -2396,6 +2435,20 @@ document.addEventListener('keydown', (e) => {{
   }}
 }});
 
+if (IS_DRACOR) {{
+  // One network, DraCor's co-speaking network for each play, which is the speaking cast
+  // on segment level: the model switch shows it, greyed and disabled.
+  const radio = document.querySelector(".mute-mode-radio");
+  radio.classList.add("inactive");
+  radio.title = "DraCor file: one network, the co-speaking network";
+  radio.querySelectorAll("input").forEach(r => {{
+    r.disabled = true; r.checked = (r.value === "s-speaking"); }});
+  // No partOf relations: the aggregation is shown, disabled.
+  const agg = document.querySelector(".agg-toggle");
+  agg.classList.add("inactive");
+  agg.title = "DraCor files: no partOf relations";
+  agg.querySelector("input").disabled = true;
+}}
 renderActiveFilters();
 render();
 setupChartFullscreen();
@@ -2434,6 +2487,8 @@ def write_corpus_dashboard(corpus_data: Dict, out_path: Path) -> Path:
     if authors:
         sub_parts.append(_html_escape(", ".join(authors)) if len(authors) <= 5
                          else f"{len(authors)} authors")
+    if corpus_data.get("is_dracor"):
+        sub_parts.append("DraCor files: speech only, DraCor's segments")
     sub_parts.append("dashboard generated by SkeneGraph-Net")
     subtitle = " &middot; ".join(sub_parts)
     data_json = _json_for_script(corpus_data)

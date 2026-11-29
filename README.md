@@ -326,9 +326,63 @@ from the header, encoded like the Latin title:
 and falls back to the author's name as given. A corpus without a shared title
 is labelled exactly as before.
 
+### DraCor files
+
+A DraCor file ([dracor.org](https://dracor.org)) is analysed with the same
+commands. It is recognised by `<TEI type="dracor">`, by
+`<publisher xml:id="dracor">` or by a link to its DraCor entity
+(`https://dracor.org/entity/...`) in the header or `<standOff>`:
+
+```
+python app.py analyze greek000043-euripides-medea.tei.xml
+```
+
+It is read for who speaks in each segment; stage directions are not read,
+even where they name who enters or exits. It therefore has no
+stage-direction segmentation, no mute persons and one network, the
+co-speaking network. ShakeDraCor names many minor parts with the heading of
+their cast-list group ("Heralds, Attendants, three Messengers, …", 21 persons
+in *Henry VI, Part 1*) or with the bare id; these take the speaker label
+under which they speak most often ("First Servingman"), with the id's
+distinguishing parts or a number where a label is shared ("Soldier (French
+Pucelle)", "Messenger (English 2)"). The
+segments are selected as the DraCor API selects them: by the play's
+`citeStructure[@unit="scene"]`, by the corpus rule (GreekDraCor's is built
+in), or by DraCor's fallback on the `div` levels. They are placed on
+SkeneGraph-Net's levels, and the dashboard notes on each level's tab what
+DraCor's encoding puts there ("the segments DraCor uses", "DraCor: acts").
+Where the segments fall into two or more divisions above them, as scenes into
+acts, the segments are `middle-seq/` and the divisions `large-seq/`; a
+segment outside every such division (Terence's prologue) is a unit of its own
+there. A play whose segments share one enclosing division (Medea's `edition`,
+Faust's one `part`) has one level: `middle-seq/`, except for GreekDraCor,
+whose segments are the structural parts (prologue, parodos, episodes,
+stasima) and so `large-seq/`, as in SkeneGraph's own encoding.
+The segments are titled from their `<head>`s as on DraCor
+("ACT 1 | Scene 1"). A segment without a head of its own, such as a
+GerDraCor `location` division, adds the stage direction it opens with
+("Doktor Fausts Leben und Tod | Erster Teil | Ingolstadt."), and a
+GreekDraCor segment, which has no head, is named by its part and line range
+("episode, ll. 1–95"). GreekDraCor's older Aristophanes files (div1/div2,
+converted in 2019) match none of the corpus rule's divisions and are read with
+DraCor's fallback, the div1 level; the current files on DraCor use the
+textpart divisions. The play is identified by its DraCor id. A
+corpus holds DraCor files or SkeneGraph files; a directory that mixes them is
+refused. A file with neither DraCor's mark nor a single `<move>` follows
+neither schema and is refused as well. In a DraCor dashboard the
+stage-direction segmentation, the network-model switch and the *partOf*
+aggregation are shown greyed and disabled. The graphs were checked against the DraCor API for Euripides' *Medea*,
+Shakespeare's *Henry VI, Part 1*, Maler Müller's *Fausts Leben dramatisiert*
+and Galdós' *Electra*: segments, nodes, edges, density, degrees, clustering,
+diameter and average path length are equal; *Hamlet* and *The Two Gentlemen
+of Verona* agree in size, edges and density. Word counts differ slightly where words contain an
+apostrophe or a hyphen: DraCor splits every token at non-word characters
+(*o'er* is two words), SkeneGraph-Net counts whitespace-separated tokens.
+
 ## Modules
 
 * `parser.py`        TEI → `PlayData` (characters, moves, speeches, large-seq/middle-seq)
+* `dracor.py`        DraCor files: detection, segment rule, persons and header
 * `segmentation.py`  three segmenters → list of `Segment`
 * `aggregation.py`   collective-figure (`partOf`) aggregation
 * `network.py`       static, dynamic-per-segment, dynamic-spell graphs

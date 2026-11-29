@@ -135,12 +135,12 @@ _HTML = r"""<div class="methods-content">
 
     <article class="metric">
       <h4>diameter, average path length</h4>
-      <p>$$D = \max_{u, v \in V'} d(u, v), \qquad
-         \langle d \rangle = \frac{1}{|V'| (|V'| - 1)} \sum_{u \neq v \in V'} d(u, v)$$</p>
-      <p>$d(u, v)$ is the unweighted shortest-path distance; $V'$ is the
-      largest connected component (DraCor's convention).  Both are $0$ for a
-      graph without edges.  Where $D \le 2$, $\langle d \rangle = 2 - d'$,
-      $d'$ being the density of $V'$.</p>
+      <p>$$D = \max_{\{u, v\} \in P} d(u, v), \qquad
+         \langle d \rangle = \frac{1}{|P|} \sum_{\{u, v\} \in P} d(u, v)$$</p>
+      <p>$d(u, v)$ is the unweighted shortest-path distance; $P$ is the set
+      of pairs joined by a path, so pairs in different components do not
+      enter (DraCor's convention).  Both are $0$ for a graph without edges.
+      Where $D \le 2$, $\langle d \rangle = 2 - |E| / |P|$.</p>
     </article>
 
     <article class="metric">
@@ -231,11 +231,11 @@ _HTML = r"""<div class="methods-content">
       <p><b>Speaker</b>: named in the <code>@who</code> of at least one
       $\langle\mathrm{sp}\rangle$, whether or not its text survives.
       <b>Mute</b>: never named.</p>
-      <p class="note">Counted over every character declared in
-      $\langle\mathrm{listPerson}\rangle$, including any who enter no segment
-      (a figure whose only stage event is a <code>crossing</code>, &sect;9), so
-      speakers + mutes can exceed the order.  Under both speaking models mutes
-      are excluded from every count of this section.</p>
+      <p class="note">Every count of this section runs over the characters
+      who enter at least one segment, the node set of the full model.  A
+      character declared in $\langle\mathrm{listPerson}\rangle$ who enters none
+      (a figure whose only stage event is a <code>crossing</code>, &sect;9) is
+      not counted.  Under both speaking models mutes are excluded as well.</p>
     </article>
 
     <article class="metric">
@@ -324,7 +324,9 @@ _HTML = r"""<div class="methods-content">
       <h4>top speaker, top-speaker word share</h4>
       <p>The character with the largest $w_c$, and $w_c / W$.  Tied characters
       are all listed (<code>top_speaker_ids</code>);
-      <code>top_speaker_id</code> is the first of them.</p>
+      <code>top_speaker_id</code> is the first of them.  The
+      speech-concentration table gives $w_c / W$ for each of its rows
+      (<em>word share</em>).</p>
     </article>
 
     <article class="metric">
@@ -345,7 +347,9 @@ _HTML = r"""<div class="methods-content">
       <p>Over the same $n$ characters as $G$.  $\mathrm{ESp} = n$ when all say
       the same, $1$ when one says everything.  The inverse Herfindahl index
       (Laakso &amp; Taagepera 1979).  A speaker with share $\varepsilon$
-      changes it by about $2\varepsilon \cdot \mathrm{ESp}$.</p>
+      changes it by about $2\varepsilon \cdot \mathrm{ESp}$.  The segments
+      table gives it for each segment, over the segment's speakers and
+      words.</p>
     </article>
   </section>
 
@@ -421,8 +425,9 @@ _HTML = r"""<div class="methods-content">
       Presence is the stage cast under every model; under the speaking models
       the stage-direction segmentation is the merged one (&sect;9).  Finer
       segmentations give longer vectors.</p>
-      <p class="note">The speech-concentration table lists characters with
-      $\geq 40$ words (display filter only).  The corpus column <em>top spk
+      <p class="note">The speech-concentration table lists every character
+      with at least one word; its <em>speaks / on stage</em> column gives the
+      segments with words over $m_c$.  The corpus column <em>top spk
       tGini</em> is the value of <code>top_speaker_id</code>.
       <code>metrics.json</code> and <code>characters.csv</code> carry, per
       character, <code>total_words</code>, <code>speaking_segments</code>,
@@ -682,6 +687,86 @@ _HTML = r"""<div class="methods-content">
       Under <i>speaking cast on play level</i> silent parts are absorbed into
       their chorus (&sect;7) and lose their rows.  The composition ratios
       (&sect;3) are always computed aggregated.</p>
+    </article>
+  </section>
+
+  <section class="methods-section">
+    <h3>12. DraCor files</h3>
+
+    <article class="metric">
+      <h4>input</h4>
+      <p>A file is read as a DraCor file when its root is
+      <code>&lt;TEI type="dracor"&gt;</code>, its publisher is
+      <code>&lt;publisher xml:id="dracor"&gt;</code>, or its header or
+      <code>&lt;standOff&gt;</code> links to its DraCor entity
+      (<code>https://dracor.org/entity/&hellip;</code>).  It records who speaks in which segment and no stage
+      events, so its dashboard has no stage-direction segmentation and one
+      network model.  A corpus holds DraCor files or SkeneGraph files, not
+      both.</p>
+    </article>
+
+    <article class="metric">
+      <h4>segments</h4>
+      <p>DraCor's own segments, selected as the DraCor API selects them: by
+      the play's <code>citeStructure[@unit="scene"]</code>; without one, by the
+      corpus rule (GreekDraCor: every
+      <code>div[@type="textpart"]</code> whose <code>@subtype</code> names a
+      structural part, e.g. <code>episode</code>, <code>choral</code>);
+      otherwise by DraCor's fallback on the TEI division levels.  A speech
+      belongs to the segment that contains it at any depth: in GreekDraCor
+      many stand in metrical subdivisions of a part (strophe, anapests),
+      which are not segments.  Speech outside every segment counts towards the
+      play's word totals and towards no segment.  A segment nested in another
+      is read as a unit of its own, and the outer one resumes after it; DraCor
+      counts the inner speeches in both.  The parser logs both cases.  A
+      segment is titled as on DraCor, from the <code>&lt;head&gt;</code>s of
+      its enclosing divisions and its own; a segment without a head of its
+      own adds the stage direction it opens with (GerDraCor's
+      <code>location</code> divisions), and one without any head is named
+      by its part and line range (GreekDraCor: <i>episode, ll. 1&ndash;95</i>).
+      An older GreekDraCor file whose divisions the corpus rule does not
+      match is read with DraCor's fallback, its <code>div1</code> level.</p>
+      <p>The segments are placed on SkeneGraph's levels, and each level
+      notes what DraCor's encoding puts there.  Where DraCor's segments fall
+      into two or more enclosing divisions, as scenes into acts, the
+      segments are the middle sequences and the divisions the large
+      sequences; a segment outside every division is a large sequence of
+      its own.  A single enclosing division divides nothing and gives no
+      second level.  A play with one level has its segments as middle
+      sequences, except in GreekDraCor, whose segments are the structural
+      parts (prologue, parodos, episodes, stasima) and therefore the large
+      sequences, as in SkeneGraph's own encoding.</p>
+    </article>
+
+    <article class="metric">
+      <h4>network</h4>
+      <p>A segment's cast is the characters given an
+      $\langle\mathrm{sp}\rangle$ in it.  Without stage events and mute
+      persons the three network models coincide, and $G$ is the co-speaking
+      network the DraCor API builds from the same file.  Stage directions
+      are not read, including those that name who enters or exits.  Not
+      available: the stage-direction segmentation (&sect;9), crossings,
+      silent presence in the heatmap (&sect;10) and <i>partOf</i>
+      aggregation (&sect;7).</p>
+    </article>
+
+    <article class="metric">
+      <h4>persons</h4>
+      <p>From <code>particDesc/listPerson</code>: a
+      <code>personGrp</code> is a collective, <code>@sex</code> gives the sex,
+      and a group whose <code>@role</code> contains <code>chorus</code> is a
+      chorus.  The play is identified by its DraCor id.  A person whose
+      name is the heading of a cast-list group or the bare id, as
+      ShakeDraCor has for many minor parts, is named from the
+      <code>&lt;speaker&gt;</code> label under which it speaks most often
+      (<i>First Servingman</i>).  Where several persons share a label, the
+      parts of the id that distinguish them are added (<i>Soldier
+      (French Pucelle)</i>), and where these are shared too, a number in
+      order of first speech (<i>Messenger (English 2)</i>).  A person who
+      speaks only as <i>All</i>, or not at all, is named from the id
+      (<code>ATTENDANTS_Ham</code> &rarr; <i>Attendants</i>).
+      DraCor records no nature, so the composition by nature is not
+      shown.</p>
     </article>
   </section>
 

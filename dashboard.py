@@ -43,6 +43,8 @@ import json
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import dracor
+
 import networkx as nx
 
 from aggregation import aggregatable_groups
@@ -213,6 +215,11 @@ def build_dashboard_payload(
         "tei_source": play.source_xml or "",
         "segmentations": {},
     }
+    if play.is_dracor:
+        # Read from a DraCor file: SkeneGraph's levels, each with a note on
+        # what DraCor's encoding puts there (its segments, its acts).
+        payload["play"]["is_dracor"] = True
+        payload["play"]["dracor_notes"] = dracor.level_notes(play)
     for mode, r in results.items():
         G = r["static_graph"]
         segments = r["segments"]
@@ -375,6 +382,16 @@ main {{ padding: 12px 16px; }}
   border-radius: 4px; }}
 .tabs button.tab.active {{ background: var(--accent); color: white; border-color: var(--accent); }}
 .tabs button.tab:hover:not(.active) {{ background: #f0f0f0; }}
+/* A DraCor file: what SkeneGraph files offer and the file cannot is shown,
+   greyed and disabled. */
+.tabs button.tab .tab-note {{ display: block; font-size: 10px;
+  font-style: italic; opacity: 0.8; }}
+/* A tab keeps its name and note on one line each. */
+.tabs button.tab {{ white-space: nowrap; flex-shrink: 0; }}
+.tabs button.tab:disabled {{ color: #bbb; background: var(--panel);
+  cursor: not-allowed; }}
+.inactive {{ opacity: 0.45; cursor: not-allowed; }}
+.inactive * {{ cursor: not-allowed; }}
 .toggles {{ margin-left: auto; display: flex; gap: 12px; align-items: center;
   font-size: 12px; color: var(--muted); flex-wrap: wrap; }}
 /* Network-model radio fieldset.  Compact, in-line with the other
@@ -669,7 +686,7 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
     <h3>Speech concentration per character
       <span class="hint">plot-dynamics companion to the play-level Gini &middot;
         steady vs burst speech distribution &middot;
-        threshold &ge; 40 words; click a row to scrub to that character's loudest segment</span>
+        click a row to scrub to that character's loudest segment</span>
     </h3>
     <div class="scroll" style="max-height: 360px;">
       <table id="tgini-table"></table>
@@ -705,7 +722,7 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
     <svg id="static-graph"></svg>
     <div class="legend">
       <span><span class="swatch" style="background: var(--speaker)"></span>individual</span>
-      <span><span class="swatch" style="background: var(--mute)"></span>mute</span>
+      <span data-stage-only><span class="swatch" style="background: var(--mute)"></span>mute</span>
       <span><span class="swatch" style="background: var(--chorus)"></span>chorus</span>
       <span><span class="swatch" style="background: var(--collective)"></span>collective</span>
       <span style="margin-left: auto">node area &prop; degree &middot; edge width &prop; weight</span>
@@ -780,7 +797,7 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
         <select id="heatmap-sort">
           <option value="loudest" selected>loudest first (default)</option>
           <option value="appearance">appearance order</option>
-          <option value="mobility">most stage entrances/exits</option>
+          <option value="mobility" data-stage-only>most stage entrances/exits</option>
           <option value="alphabetical">alphabetical</option>
         </select>
       </label>
@@ -790,8 +807,8 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
          reading and an exported figure carries it too; it was prose in the
          heading, which no figure takes with it. -->
     <div class="legend">
-      <span><span class="swatch swatch-silent" data-swatch="solid"></span>present, silent</span>
-      <span><span class="swatch swatch-hatch" data-swatch="hatch"
+      <span data-stage-only><span class="swatch swatch-silent" data-swatch="solid"></span>present, silent</span>
+      <span data-stage-only><span class="swatch swatch-hatch" data-swatch="hatch"
                   data-colors="#a50f15 #fde0dd"></span>performs, text not transmitted</span>
       <span><span class="swatch swatch-ramp" data-swatch="ramp"
                   data-colors="#fcbba1 #a50f15"></span>speaking (words, &radic; scale)</span>
@@ -837,6 +854,13 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
 
 <script>
 const DATA = {data_json};
+// A DraCor file carries speech only: its one spine is DraCor's segments
+// (held under "large-seq") and its three models coincide in the
+// co-speaking network.
+const IS_DRACOR = !!DATA.play.is_dracor;
+// The type of the divisions above DraCor's segments ("act"), if any.
+// What each level holds in DraCor's encoding ("the segments DraCor uses").
+const DRACOR_NOTES = DATA.play.dracor_notes || {{}};
 
 const FORCE_DEFAULTS = {{ repulsion: 340, link: 90, gravity: 0.05 }};
 
@@ -847,8 +871,10 @@ const MODE_ORDER = ["sd", "large-seq", "middle-seq"];
 const AVAILABLE_MODES = MODE_ORDER.filter(m => m in DATA.segmentations)
   .concat(Object.keys(DATA.segmentations).filter(m => MODE_ORDER.indexOf(m) === -1));
 
+// A DraCor file opens on DraCor's own segments.
 const STATE = {{
-  seg: AVAILABLE_MODES[0] || "sd",
+  seg: (IS_DRACOR && AVAILABLE_MODES.includes("middle-seq"))
+    ? "middle-seq" : (AVAILABLE_MODES[0] || "sd"),
   segmentIdx: -1,    // -1 means "static aggregate"
   // Three-state network model.  Replaces the older binary showMutes.
   // Mapping to the underlying (include_mutes, segment_cast) axes:
@@ -982,8 +1008,11 @@ function nodeColor(c) {{
 // for the active-filters chip strip, segment-table headers, and any
 // hint text that needs to mention the current network model.
 const MUTE_MODE_LABELS = {{
-  "full":       {{ label: "stage co-presence",
-                   detail: "all on-stage characters as nodes" }},
+  "full":       IS_DRACOR
+                ? {{ label: "co-speaking",
+                     detail: "characters who speak in the same segment" }}
+                : {{ label: "stage co-presence",
+                     detail: "all on-stage characters as nodes" }},
   "p-speaking": {{ label: "speaking cast on play level",
                    detail: "drop play-level mutes" }},
   "s-speaking": {{ label: "speaking cast on segment level",
@@ -997,8 +1026,10 @@ const MUTE_MODE_LABELS = {{
 // what it is a figure of.  See figure_export.py.
 const SEG_LABELS_LONG = {{
   "sd": "stage-direction segmentation",
-  "large-seq": "large-sequence segmentation",
-  "middle-seq": "middle-sequence segmentation",
+  "large-seq": "large-sequence segmentation"
+               + (DRACOR_NOTES["large-seq"] ? " (" + DRACOR_NOTES["large-seq"] + ")" : ""),
+  "middle-seq": "middle-sequence segmentation"
+               + (DRACOR_NOTES["middle-seq"] ? " (" + DRACOR_NOTES["middle-seq"] + ")" : ""),
 }};
 function figureProvenance(panel) {{
   const play = DATA.play || {{}};
@@ -1225,12 +1256,19 @@ function stdev(arr, mean) {{
 // -------------------------------------------------------------------- tabs
 function renderTabs() {{
   const tabs = d3.select("#seg-tabs");
-  const labels = {{ sd: "Stage directions", "large-seq": "large-seq", "middle-seq": "middle-seq" }};
+  const labels = {{ sd: "Stage directions", "large-seq": "large-seq",
+                   "middle-seq": "middle-seq" }};
+  // A DraCor file shows every segmentation; those it lacks are disabled.
   tabs.selectAll("button.tab")
-    .data(AVAILABLE_MODES, d => d)
+    .data(IS_DRACOR ? MODE_ORDER : AVAILABLE_MODES, d => d)
     .join(
       enter => enter.insert("button", ".toggles").attr("class", "tab")
         .text(d => labels[d] || d)
+        .call(b => b.filter(d => DRACOR_NOTES[d]).append("span")
+          .attr("class", "tab-note").text(d => DRACOR_NOTES[d]))
+        .property("disabled", d => !AVAILABLE_MODES.includes(d))
+        .attr("title", d => AVAILABLE_MODES.includes(d) ? null
+                            : "not available for this DraCor file")
         .on("click", (_, d) => {{
           STATE.seg = d;
           STATE.segmentIdx = -1;
@@ -1245,6 +1283,11 @@ function renderTabs() {{
 // -------------------------------------------------------------------- KPIs
 function renderKPIs() {{
   const m = currentSegData().metrics;
+  // A DraCor id carries a play suffix (Hamlet_Ham); name the character.
+  const names = {{}};
+  for (const c of currentSegData().characters || []) names[c.id] = c.name;
+  const who = ids => (ids || []).map(
+    id => IS_DRACOR ? (names[id] || id) : id).join(", ");
   const rates = segmentChangeRates();
   const dcr = dramaChangeRate(rates);
   const sdv = stdev(rates, dcr);
@@ -1276,7 +1319,7 @@ function renderKPIs() {{
         {{ k: "density",         v: fmt(m.density) }},
         {{ k: "average degree",  v: fmt(m.averageDegree, 2) }},
         {{ k: "max degree",
-            v: m.maxDegree + " (" + (m.maxDegreeIds || []).join(", ") + ")" }},
+            v: m.maxDegree + " (" + who(m.maxDegreeIds) + ")" }},
         {{ k: "segments",        v: m.num_segments }},
         // Same category as the rest of the section and shown with the same
         // weight; what differs is how much they separate, which the
@@ -1286,32 +1329,34 @@ function renderKPIs() {{
         {{ k: "average clustering",     v: fmt(m.averageClustering, 3) }},
         {{ k: "connected components",   v: m.numConnectedComponents }},
       ],
-      footnote: "every value here is exact for the graph on screen, not an estimate. Two of them separate little at drama scale: over the eleven Aristophanic comedies and all 135 model \\u00d7 segmentation combinations, the diameter is 2 in 95 cases and never above 4, and the cast is connected in 128. Clustering is also raised by construction, each segment contributing a clique \\u2014 see Methods \\u00a71.",
+      footnote: "every value here is exact for the graph on screen, not an estimate. " + (IS_DRACOR ? "" : "Two of them separate little at drama scale: over the eleven Aristophanic comedies and all 135 model \\u00d7 segmentation combinations, the diameter is 2 in 95 cases and never above 4, and the cast is connected in 128. ") + "Clustering is also raised by construction, each segment contributing a clique \\u2014 see Methods \\u00a71.",
     }},
     {{
       title: "Cast composition",
       items: [
-        {{ k: "speakers \\u00B7 mutes",
-            v: pair(dem.speakers, dem.mutes) }},
+        // Speech only: every person speaks, so no mutes to count.
+        ...(IS_DRACOR ? [] : [{{ k: "speakers \\u00B7 mutes",
+            v: pair(dem.speakers, dem.mutes) }}]),
         {{ k: "individuals \\u00B7 collectives",
             v: pair(dem.individuals, dem.collectives) }},
         {{ k: sx.mixed ? "male \\u00B7 female \\u00B7 mixed \\u00B7 unspec."
                        : "male \\u00B7 female \\u00B7 unspec.",
             v: sx.mixed ? pair(sx.male, sx.female, sx.mixed, sx.unspecified)
                         : pair(sx.male, sx.female, sx.unspecified) }},
-        {{ k: na.other
+        // DraCor records no nature: the row would count everyone as other.
+        ...(IS_DRACOR ? [] : [{{ k: na.other
                ? "human \\u00B7 divine \\u00B7 animal \\u00B7 concept \\u00B7 other"
                : "human \\u00B7 divine \\u00B7 animal \\u00B7 concept",
             v: na.other
                ? pair(na.human, na.divine, na.animal, na.concept, na.other)
-               : pair(na.human, na.divine, na.animal, na.concept) }},
+               : pair(na.human, na.divine, na.animal, na.concept) }}]),
       ],
     }},
     {{
       title: "Speech distribution",
       items: [
         {{ k: "top speaker",
-            v: ((spd.top_speaker_ids || []).join(", ") || "\\u2014") +
+            v: (who(spd.top_speaker_ids) || "\\u2014") +
                " (" + fmt(topShare * 100, 1) + "%)" }},
         {{ k: "Gini (words)",         v: fmt(spd.gini_words || 0, 3) }},
         {{ k: "effective speakers",   v: fmt(spd.effective_speakers || 0, 2) }},
@@ -1753,34 +1798,43 @@ function renderCharTable() {{
 }}
 // Speech concentration table -- per-character temporal Gini.  Sits inside
 // Plot Dynamics conceptually (a time-distribution measure on speech, not
-// a network-position measure).  Filtered to speakers with at least 40
-// words to keep the table interpretable; the threshold is purely a
-// display filter and does not influence any number in the table.
+// a network-position measure).  One row per character with at least one
+// word, so the rows are the play's speaking parts and the word shares sum
+// to 100%.  A 40-word display threshold stood here to keep weakly founded
+// tGini values out, but it did not separate them: whether tGini is forced
+// (0 for one segment on stage, the ceiling for one segment of speech) is
+// decided by the segment counts in the column beside it, not by the words.
 function renderTGiniTable() {{
-  const MIN_WORDS = 40;
   const csd = currentSegData() || {{}};
   const nActive = ((csd.metrics || {{}}).speech_distribution || {{}}).n_active_segments;
+  const totalWords = ((csd.metrics || {{}}).speech_distribution || {{}}).total_words_spoken || 0;
   // Pull speech-time rows out of the nodes list (the centralities table
   // ignores these columns).  visibleCharacters() respects the mute
   // toggle, which here amounts to dropping pure mutes -- they have no
   // words anyway, so the filter is a no-op for the metric but keeps
   // the row set consistent with the rest of the dashboard.
   const rows = visibleCharacters()
-    .filter(d => d.temporal_gini != null && (d.total_words || 0) >= MIN_WORDS);
+    .filter(d => d.temporal_gini != null);
   const cols = [
     ["character",       d => d.name + (d.name_grc ? " ("+d.name_grc+")" : "")],
     ["roles",           d => roleChips(d), true],
     ["words",           d => d.total_words || 0, true],
+    // w_c / W of Methods §4: the share the headline panel gives for the top
+    // speaker alone, here for every row.  Ordered by the words themselves.
+    ["word share",      d => totalWords
+        ? (100 * (d.total_words || 0) / totalWords).toFixed(1) + "%" : "",
+      true, d => d.total_words || 0],
     // Denominator is the character's own stage time, not the play's span:
     // that is what tGini beside it now divides by, and the two columns
     // would otherwise answer different questions.
-    ["speaks / on stage", d => {{
+    // Speech only: on stage means speaking, so the column would read 100%.
+    ...(IS_DRACOR ? [] : [["speaks / on stage", d => {{
       const s = d.speaking_segments || 0;
       const m = d.n_onstage_segments || 0;
       if (!m) return s;
       return s + " / " + m + " (" + (100 * s / m).toFixed(0) + "%)";
     }}, true, d => (d.n_onstage_segments
-                    ? (d.speaking_segments || 0) / d.n_onstage_segments : 0)],
+                    ? (d.speaking_segments || 0) / d.n_onstage_segments : 0)]]),
     ["tGini",           d => fmt(d.temporal_gini, 3), true],
   ];
   drawTable("#tgini-table", cols, rows, "words", -1, (d) => {{
@@ -1818,20 +1872,36 @@ function roleChips(d) {{
   return out.join(" ");
 }}
 function renderSegTable() {{
+  // A DraCor id carries a play suffix (Hamlet_Ham); the cast names people.
+  const names = {{}};
+  for (const c of currentSegData().characters || []) names[c.id] = c.name;
+  const nm = id => IS_DRACOR ? (names[id] || id) : id;
+  // Effective speakers in the segment, 1 / sum of squared word shares
+  // (Methods §4); null for a segment in which no one speaks.
+  const esp = d => {{
+    const w = Object.values(d.words_by_speaker || {{}});
+    const W = w.reduce((a, b) => a + b, 0);
+    return W ? 1 / w.reduce((a, x) => a + (x / W) ** 2, 0) : null;
+  }};
   // "chars" column counts the *operational* cast for the active edge
   // rule (speakers under mutes-out, stage-present under mutes-in).  Cast
   // column shows the same primary list; under mutes-out it also shows
   // present-but-silent in italics on a second line.
   const cols = [
     ["#",         d => d.id, true],
-    ["label",     d => d.label],
+    ["label",     d => segTitle(d)],
     ["chars",     d => castOf(d).length, true],
+    // Who speaks, beside who is on stage; in a DraCor file the two agree.
+    ...(IS_DRACOR ? [] : [["speakers", d => (d.speakers || []).length, true]]),
     ["speeches",  d => d.num_speeches, true],
     ["words",     d => d.word_count, true],
-    ["crossings", d => d.num_crossings || 0, true],
+    ["eff. speakers", d => {{ const v = esp(d);
+                              return v === null ? "\u2014" : v.toFixed(2); }},
+      true, d => esp(d) || 0],
+    ...(IS_DRACOR ? [] : [["crossings", d => d.num_crossings || 0, true]]),
     ["cast",      d => {{
       const primary = castOf(d);
-      const head = primary.join(", ");
+      const head = primary.map(nm).join(", ");
       // The "silent-present" annotation is only meaningful under the
       // speaking-cast model, where the cast column shows speakers and we
       // want to surface stage-present-but-silent characters separately.
@@ -1840,7 +1910,7 @@ function renderSegTable() {{
       if (STATE.muteMode === "s-speaking") {{
         const silent = d.silent_present || [];
         if (silent.length > 0) {{
-          const stxt = silent.join(", ");
+          const stxt = silent.map(nm).join(", ");
           return head + '<div class="silent-present">silent: ' + stxt + '</div>';
         }}
       }}
@@ -1900,6 +1970,13 @@ function drawTable(sel, cols, rows, sortKey, sortDir, onClickRow) {{
 // id directly (1..N, with -1 reserved for the static-aggregate frame).
 // All controls below use seg.id rather than array positions; lookups
 // go through .find() since the JS array is still 0-indexed.
+// A segment's label without the "<segmentation>-<n>-" prefix, for displays
+// that already give the segment number: "middle-seq-7-Act 1 | Scene 7" ->
+// "Act 1 | Scene 7", "sd-1-initial-empty" -> "initial-empty", "sd-4" -> "".
+// The exported files keep the full label.
+function segTitle(s) {{
+  return (s.label || "").replace(/^(?:sd|middle-seq|large-seq)-\\d+-?/, "");
+}}
 function _segById(id) {{
   return currentSegData().segments.find(s => s.id === id);
 }}
@@ -1921,7 +1998,8 @@ function renderInfo() {{
     if (!s) return;
     const cast = castOf(s);
     document.getElementById("seg-info").textContent =
-      "[" + s.id + "] " + s.label + " - " + cast.length + " chars - " +
+      "[" + s.id + "]" + (segTitle(s) ? " " + segTitle(s) : "") +
+      " - " + cast.length + " chars - " +
       s.num_speeches + " speeches - " + s.word_count + "w";
   }}
 }}
@@ -1985,7 +2063,7 @@ function renderSegmentTimeline() {{
       renderInfo();
     }})
     .append("title").text(d =>
-      "[" + d.seg.id + "] " + d.seg.label +
+      "[" + d.seg.id + "]" + (segTitle(d.seg) ? " " + segTitle(d.seg) : "") +
       "  -  " + (d.seg.word_count || 0) + " words, " +
       (d.seg.characters ? d.seg.characters.length : 0) + " chars present");
 }}
@@ -2087,13 +2165,19 @@ function renderHeatmap() {{
     }});
   }}
 
-  // Layout constants.
-  const w = svg.node().clientWidth, h = svg.node().clientHeight;
+  // Layout constants.  Rows take at most 20px; outside fullscreen the chart
+  // is as tall as its rows (up to the 480px of the CSS), so a small cast
+  // leaves no blank band under the matrix.
+  const fullscreen = !!svg.node().closest(".heatmap-fullscreen");
+  svg.style("height", null);
+  const w = svg.node().clientWidth, h0 = svg.node().clientHeight;
   const LEFT = 160, RIGHT = 16, TOP = 16, BOTTOM = 32;
   const plotW = w - LEFT - RIGHT;
   if (!(plotW > 0)) {{ drawWhenSized(svg.node(), renderHeatmap); return; }}
   const cellW = plotW / segs.length;
-  const cellH = Math.max(10, Math.min(20, (h - TOP - BOTTOM) / Math.max(1, rows.length)));
+  const cellH = Math.max(10, Math.min(20, (h0 - TOP - BOTTOM) / Math.max(1, rows.length)));
+  const h = fullscreen ? h0 : Math.min(h0, TOP + BOTTOM + rows.length * cellH);
+  if (!fullscreen) svg.style("height", h + "px");
 
   svg.selectAll("*").remove();
   svg.attr("viewBox", `0 0 ${{w}} ${{h}}`);
@@ -2206,7 +2290,8 @@ function renderHeatmap() {{
         : d.words > 0 ? (d.words + " word" + (d.words === 1 ? "" : "s"))
         : d.speaks ? "performs, text not transmitted"
         : "present (silent)";
-      return d.c.name + "  -  segment " + d.s.id + " (" + d.s.label + ")  -  " + status;
+      return d.c.name + "  -  segment " + d.s.id +
+        (segTitle(d.s) ? " (" + segTitle(d.s) + ")" : "") + "  -  " + status;
     }});
 
   // -------------------------------------------------------------------
@@ -2264,7 +2349,10 @@ function renderHeatmap() {{
   const kP = nNodes > 0 ? fmt(2 * ePres / nNodes, 2) : "\\u2014";
   const kS = nNodes > 0 ? fmt(2 * eSpk / nNodes, 2) : "\\u2014";
   const statsEl = document.getElementById("heatmap-stats");
-  if (statsEl) {{
+  // Grey cells and the on-stage reading need stage events; a DraCor file
+  // has none, so every count would restate the speaking one.
+  if (statsEl && IS_DRACOR) statsEl.style.display = "none";
+  else if (statsEl) {{
     statsEl.innerHTML =
       '<div class="group">'
         + '<div class="group-title">Cell composition (' + fmt(nTotal) + ' cells &middot; '
@@ -2654,7 +2742,8 @@ function populateTEISegmentSelect() {{
     opt.value = String(s.id);
     const range = (s.tei_start && s.tei_end)
       ? "  (lines " + s.tei_start + "-" + s.tei_end + ")" : "";
-    opt.textContent = "segment " + s.id + " - " + s.label + range;
+    opt.textContent = "segment " + s.id +
+      (segTitle(s) ? " - " + segTitle(s) : "") + range;
     sel.appendChild(opt);
   }}
   // Restore previous selection if still valid; otherwise reset to whole play.
@@ -2729,6 +2818,29 @@ renderActiveFilters();
     "<code>" + parts.join(", ") + "</code> <i>partOf</i> <code>" + p + "</code>"
   ).join("; ");
 }})();
+if (IS_DRACOR) {{
+  // One network, DraCor's co-speaking network, which is the speaking cast
+  // on segment level: the model switch shows it, greyed and disabled.
+  const radio = document.querySelector(".mute-mode-radio");
+  radio.classList.add("inactive");
+  radio.title = "DraCor file: one network, the co-speaking network";
+  radio.querySelectorAll("input").forEach(r => {{
+    r.disabled = true; r.checked = (r.value === "s-speaking"); }});
+  // No partOf relations: the aggregation is shown, disabled.
+  document.getElementById("aggregate-toggles").innerHTML =
+    '<label class="inactive" title="DraCor file: no partOf relations">'
+    + '<input type="checkbox" disabled> aggregate <i>partOf</i></label>';
+  // No stage events: no mutes, no silent presence, no entrances or exits.
+  // The row order by entrances and exits is disabled; the keys go.
+  document.querySelectorAll("[data-stage-only]").forEach(el => {{
+    if (el.tagName === "OPTION") el.disabled = true; else el.remove(); }});
+  document.querySelector("#static-panel h3").firstChild.textContent =
+    "Static co-speaking network ";
+  document.querySelector("header .departures").innerHTML =
+    "Read from a <b>DraCor file</b>: speech only, no stage events &middot; " +
+    "<b>DraCor's segments</b> &middot; <b>co-speaking network</b> &middot; " +
+    "<b>dynamic graph</b> alongside static";
+}}
 render();
 
 // Measure the sticky topbar so the segmentation-tabs row can pin
@@ -2763,7 +2875,10 @@ def write_dashboard(
         subtitle_parts.append(_html_escape(play.author))
     if play.title_grc and play.title_grc != title:
         subtitle_parts.append(_html_escape(play.title_grc))
-    subtitle_parts.append("segmentations: " + ", ".join(results.keys()))
+    if play.is_dracor:
+        subtitle_parts.append("DraCor " + _html_escape(play.play_id))
+    else:
+        subtitle_parts.append("segmentations: " + ", ".join(results.keys()))
     subtitle = " &middot; ".join(subtitle_parts)
     data_json = _json_for_script(payload)
     html = _TEMPLATE.format(

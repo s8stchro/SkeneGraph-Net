@@ -4,7 +4,96 @@ All notable changes to SkeneGraph-Net are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.0] — unreleased (planned for mid-December 2026)
+
+Release candidate [2.1.0-rc.1] tagged on GitHub on 2026-11-29 for review;
+not deposited on Zenodo.
+
+A minor version. The app reads DraCor files, with DraCor's own segments and
+the co-speaking network. The per-play dashboard's speech-concentration table
+gains a column and lists every speaking part, and two definitions change:
+cast composition is counted over the characters who enter a segment, which
+moves the `demographics` block of `metrics.json` for five of the eleven
+comedies, and the average path length of a disconnected graph is taken over
+all its components, which moves six views of *Ecclesiazusae*. For SkeneGraph
+files the graphs, the command line and every other exported file are as in
+2.0.0.
+
+### Added
+
+- **DraCor files.** A DraCor TEI file can be analysed with `analyze` and
+  `corpus`. It is recognised by `<TEI type="dracor">`, `<publisher
+  xml:id="dracor">` or a link to its DraCor entity. It is read with
+  DraCor's own segments, selected as the DraCor API selects them (the
+  play's `citeStructure`, the corpus rule, DraCor's fallback), and gives the
+  co-speaking network. The levels keep SkeneGraph-Net's names, and each tab
+  notes what DraCor's encoding puts there: where DraCor's segments fall into
+  two or more enclosing divisions, as scenes into acts, the segments are
+  middle-seq and the divisions large-seq; a one-level play has middle-seq,
+  except GreekDraCor, whose segments are the structural parts and so
+  large-seq.
+  The dashboards show the stage-direction segmentation, the model switch and
+  the aggregation toggle greyed and disabled, and drop whatever needs stage
+  events (mutes, silent presence, entrances and exits); `<move>` and
+  segment milestones in a DraCor file are not read. A person
+  whose listed name is a cast-group heading or the bare id, as in
+  ShakeDraCor, is named from its speaker label. New module `dracor.py`; Methods §12. A corpus
+  that mixes DraCor and SkeneGraph files is refused, and so is a file with
+  neither DraCor's mark nor a `<move>`. SkeneGraph files are
+  read as before.
+
+- **The speech-concentration table gives each character's word share.** A
+  *word share* column beside *words* shows $w_c / W$ (Methods §4), the figure
+  the headline panel reported for the top speaker alone. It is computed in
+  the page from `total_words` and `total_words_spoken`; no exported file
+  changes.
+
+### Changed
+
+- **The speech-concentration table lists every character with at least one
+  word.** It showed only characters with 40 words or more, a display filter
+  meant to keep weakly founded tGini values out. The filter did not separate
+  them: a tGini is fixed by the segment counts alone when a character is on
+  stage for one segment (0) or speaks in one of several (the maximum), and
+  over the eleven comedies 43 of the 140 rows shown were such cases while 11
+  of the 35 hidden ones were not. The rows are now the play's speaking
+  parts, so the table agrees with the speaker count of Methods §3 and the
+  word shares sum to 100%; *speaks / on stage* gives the two counts a tGini
+  is to be read against. *Acharnians* gains 9 rows, *Peace* 8, *Lysistrata*
+  6. No exported file changes.
+
+- **Cast composition is counted over the characters who enter a segment.**
+  The counts of Methods §3 (speakers / mutes, individuals / collectives, sex,
+  nature, and the corpus ratios built on them) ran over every `<listPerson>`
+  entry. A figure whose only stage event is a `crossing` joins no segment's
+  cast and is a node of no graph, yet it was counted as a mute, so the
+  speaker / mute counts answered for a figure the networks do not hold and
+  speakers + mutes exceeded the order. `compute_demographics` now takes the
+  segments and counts the characters present in at least one of them: the
+  rule that decides who is a node also decides who is counted, and each
+  partition of §3 sums to the order of the graph in every model. A person
+  declared and never brought on is left out by the same rule. In the corpus
+  this removes the anonymous prop-fetcher `tis` from the counts of
+  *Acharnians*, *Wasps*, *Birds*, *Lysistrata* and *Thesmophoriazusae* under
+  the full model: one mute, one individual, one human and one of unspecified
+  sex fewer in each, and a higher spk/cast. The graphs and every other figure
+  are unchanged; `characters.csv` still lists the figure, with
+  `in_network=False`. **For readers of `metrics.json`:** `demographics`
+  changes for these five plays.
+
+- **Diameter and average path length run over every component.** For a
+  disconnected graph both were taken on the largest component, and Methods §1
+  called this DraCor's convention. DraCor's metrics service takes every pair
+  of characters joined by a path, in whichever component, and leaves out the
+  pairs with no path between them; `compute_metrics` now does the same. A
+  connected graph is unaffected, and so is a graph whose other components are
+  isolated characters. In the corpus the diameter is unchanged everywhere;
+  the average path length of *Ecclesiazusae* under the s-speaking model falls
+  from 1.889 to 1.800 (sd and middle-seq) and from 1.655 to 1.554
+  (large-seq), with and without the choros aggregated. These views appear
+  only in the dashboards and the CSV × ALL export; no file on disk changes.
+  Methods §1 gives the new definition and its identity ⟨d⟩ = 2 − |E|/|P|
+  for D ≤ 2, P being the connected pairs.
 
 ## [2.0.0] — 2026-11-11
 
@@ -1948,7 +2037,8 @@ First public release.
   HTML file per play / corpus, with an in-app methods panel.
 - **CLI** (`app.py`) — `analyze` (one play) and `corpus` (many) subcommands.
 
-[Unreleased]: https://github.com/s8stchro/SkeneGraph-Net/compare/v2.0.0...HEAD
+[2.1.0]: https://github.com/s8stchro/SkeneGraph-Net/compare/v2.0.0...HEAD
+[2.1.0-rc.1]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.1.0-rc.1
 [2.0.0]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.0.0
 [1.0.1]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v1.0.1
 [1.0.0]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v1.0.0
