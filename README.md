@@ -112,6 +112,34 @@ offline. Run with **no arguments** for a guided prompt:
 python app.py
 ```
 
+## Graphical interface
+
+To work without a console, open the app's window:
+
+```sh
+pythonw gui.py        # Windows; on macOS and Linux: python3 gui.py
+```
+
+On Windows a double-click on `SkeneGraph-Net.pyw`, or on a shortcut to it,
+does the same. The window offers the options of both subcommands except
+`--pattern`: a single play or a corpus of files and folders, segmentation,
+export model, edge weight, dashboards on or off, and the output folder, which
+defaults to `output/` in the app's folder. It passes them to the same parser
+and handlers as the command line, so it writes the same files, and its log
+opens with the equivalent `python app.py …` command. When a run has finished,
+*Open dashboard* opens the play's or the corpus's dashboard in the browser.
+
+The file type is detected, not chosen. Beside each input the window shows
+whether the run will read it as a DraCor or a SkeneGraph file. A corpus that
+mixes the two, and a file that follows neither schema, are pointed out before
+the run. For DraCor input the stage-direction segmentation and the model
+choice are withdrawn, as in the dashboard.
+
+A double-click runs whichever Python the `py` launcher selects. If that Python
+cannot import a package from `requirements.txt`, the window names it and gives
+the `pip` command for that interpreter. tkinter comes with the python.org
+installers; some Linux distributions package it separately (`python3-tk`).
+
 ## Run
 
 ```sh
@@ -394,6 +422,7 @@ apostrophe or a hyphen: DraCor splits every token at non-word characters
 * `figure_export.py`     per-panel SVG / PNG export, shared by both dashboards
 * `vendor_assets.py`     inlines the pinned D3 and KaTeX from `vendor/`
 * `interactive.py`   guided prompt (run `python app.py` with no subcommand)
+* `gui.py`           window with the command line's options (`pythonw gui.py`, or double-click `SkeneGraph-Net.pyw`)
 * `version.py`       single source of the version string
 * `app.py`           CLI entry point
 

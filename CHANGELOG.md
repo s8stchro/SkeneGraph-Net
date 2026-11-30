@@ -7,10 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [2.1.0] — unreleased (planned for mid-December 2026)
 
 Release candidate [2.1.0-rc.1] tagged on GitHub on 2026-11-29 for review;
-not deposited on Zenodo.
+not deposited on Zenodo. The window (`gui.py`) was added after it.
 
 A minor version. The app reads DraCor files, with DraCor's own segments and
-the co-speaking network. The per-play dashboard's speech-concentration table
+the co-speaking network, and can be run from a window without a console. The per-play dashboard's speech-concentration table
 gains a column and lists every speaking part, and two definitions change:
 cast composition is counted over the characters who enter a segment, which
 moves the `demographics` block of `metrics.json` for five of the eleven
@@ -47,6 +47,24 @@ files the graphs, the command line and every other exported file are as in
   the headline panel reported for the top speaker alone. It is computed in
   the page from `total_words` and `total_words_spoken`; no exported file
   changes.
+
+- **A window for running the app.** `gui.py` analyses a play or a corpus
+  from a window: the input files and folders, the options of the command
+  line except `--pattern`, the output folder, a log, and buttons that open
+  the dashboard and the output folder. On Windows `SkeneGraph-Net.pyw`
+  opens it with a double-click, without a console. The window passes the
+  command line's own arguments to the same parser and handlers, so it writes
+  the same files, and its log opens with the equivalent command. Its output
+  folder defaults to `output/` in the app's folder, not in the working
+  directory. Beside each input the window shows whether the run will read it
+  as a DraCor or a SkeneGraph file; a mixed corpus and a file of neither
+  schema are pointed out before the run, and for DraCor input the
+  stage-direction segmentation and the model choice are withdrawn, as in
+  the dashboard. tkinter only, so no new dependency. `app.py` names its
+  `--seg` and `--weight` choices as constants (`SEGMENTATIONS`,
+  `EDGE_WEIGHTS`) and gains `file_schema`, which `follows_a_schema` now
+  uses; the command line, and the files it accepts and refuses, are
+  unchanged. New tests in `tests/test_gui.py`.
 
 ### Changed
 
