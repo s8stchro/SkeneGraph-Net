@@ -90,27 +90,44 @@ log = logging.getLogger("SkeneGraph-Net")
 EXPORT_MODELS = ("full", "p-speaking", "s-speaking")
 DEFAULT_EXPORT_MODEL = "full"
 
+# The --seg and --weight choices, shared by both subcommands and by the GUI
+# (gui.py), which offers exactly what the command line accepts.
+SEGMENTATIONS = ("sd", "large-seq", "middle-seq", "all")
+EDGE_WEIGHTS = ("segments", "words")
+
 
 class UnrecognisedFile(ValueError):
     """A TEI file that is neither a DraCor file nor a SkeneGraph file."""
 
 
-def follows_a_schema(path: Path) -> bool:
-    """Whether the file is a DraCor file or a SkeneGraph file.
+def file_schema(path: Path) -> Optional[str]:
+    """Which schema the file follows: "dracor", "skenegraph", or "" for
+    neither; None if it cannot be read as XML.
 
-    A SkeneGraph file records stage events as <move>.  A file with neither
-    DraCor's mark nor a single <move> follows neither schema: read as
-    SkeneGraph, it would put the whole cast on stage at once.  A file that
-    cannot be read passes, so that parsing reports why.
+    A SkeneGraph file records stage events as <move>.  The window (gui.py)
+    shows the answer beside each input, so the two must not differ.
     """
     try:
         root = etree.parse(str(path), etree.XMLParser(
             resolve_entities=False, no_network=True)).getroot()
     except (etree.XMLSyntaxError, OSError):
-        return True
-    return is_dracor(root) or root.find(
-        ".//{http://www.tei-c.org/ns/1.0}body"
-        "//{http://www.tei-c.org/ns/1.0}move") is not None
+        return None
+    if is_dracor(root):
+        return "dracor"
+    if root.find(".//{http://www.tei-c.org/ns/1.0}body"
+                 "//{http://www.tei-c.org/ns/1.0}move") is not None:
+        return "skenegraph"
+    return ""
+
+
+def follows_a_schema(path: Path) -> bool:
+    """Whether the file is a DraCor file or a SkeneGraph file.
+
+    A file with neither DraCor's mark nor a single <move> follows neither
+    schema: read as SkeneGraph, it would put the whole cast on stage at
+    once.  A file that cannot be read passes, so that parsing reports why.
+    """
+    return file_schema(path) != ""
 
 
 def analyze_one(
@@ -584,7 +601,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     a = sub.add_parser("analyze", help="Analyze one play")
     a.add_argument("file", help="Path to TEI XML file")
-    a.add_argument("--seg", choices=["sd", "large-seq", "middle-seq", "all"], default="all",
+    a.add_argument("--seg", choices=list(SEGMENTATIONS), default="all",
                    help="Segmentation method (default: all three)")
     a.add_argument("--export-model", choices=list(EXPORT_MODELS),
                    default=DEFAULT_EXPORT_MODEL,
@@ -594,7 +611,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "play; s-speaking = characters speaking in the segment "
                         "at hand. All three are undirected co-occurrence "
                         "networks; the dashboard always carries all three.")
-    a.add_argument("--weight", choices=["segments", "words"],
+    a.add_argument("--weight", choices=list(EDGE_WEIGHTS),
                    default="segments",
                    help="Edge weight scheme for the static graph (default: segments, DraCor-compatible)")
     a.add_argument("--out", default="output", help="Output root directory")
@@ -626,12 +643,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Corpus title shown on the dashboard.  Defaults to the "
                         "directory name when a single directory is given; "
                         "otherwise to 'Custom corpus (N plays)'.")
-    c.add_argument("--seg", choices=["sd", "large-seq", "middle-seq", "all"], default="all")
+    c.add_argument("--seg", choices=list(SEGMENTATIONS), default="all")
     c.add_argument("--export-model", choices=list(EXPORT_MODELS),
                    default=DEFAULT_EXPORT_MODEL,
                    help="Which network model is written to the exported files "
                         "(default: full). See `analyze --help`.")
-    c.add_argument("--weight", choices=["segments", "words"], default="segments")
+    c.add_argument("--weight", choices=list(EDGE_WEIGHTS), default="segments")
     c.add_argument("--out", default="output")
     c.add_argument("--no-dashboard", action="store_true",
                    help="Skip the HTML dashboard for each play")
