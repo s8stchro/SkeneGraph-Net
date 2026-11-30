@@ -6,8 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [2.1.0] — unreleased (planned for mid-December 2026)
 
-Release candidate [2.1.0-rc.1] tagged on GitHub on 2026-11-29 for review;
-not deposited on Zenodo. The window (`gui.py`) was added after it.
+Release candidates tagged on GitHub for review, not deposited on Zenodo:
+[2.1.0-rc.1] on 2026-11-29, and [2.1.0-rc.2] on 2026-11-30, which adds the
+window (`gui.py`).
 
 A minor version. The app reads DraCor files, with DraCor's own segments and
 the co-speaking network, and can be run from a window without a console. The per-play dashboard's speech-concentration table
@@ -2056,6 +2057,7 @@ First public release.
 - **CLI** (`app.py`) — `analyze` (one play) and `corpus` (many) subcommands.
 
 [2.1.0]: https://github.com/s8stchro/SkeneGraph-Net/compare/v2.0.0...HEAD
+[2.1.0-rc.2]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.1.0-rc.2
 [2.1.0-rc.1]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.1.0-rc.1
 [2.0.0]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.0.0
 [1.0.1]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v1.0.1
