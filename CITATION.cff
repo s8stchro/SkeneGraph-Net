@@ -16,6 +16,9 @@ url: "https://github.com/s8stchro/SkeneGraph-Net"
 doi: "10.5281/zenodo.20548973"   # concept DOI — always resolves to the latest version
 identifiers:
   - type: doi
+    value: "10.5281/zenodo.25461874"
+    description: "Version DOI for the v2.1.0 release"
+  - type: doi
     value: "10.5281/zenodo.24144139"
     description: "Version DOI for the v2.0.0 release"
   - type: doi
