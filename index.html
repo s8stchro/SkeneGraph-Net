@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkeneGraph-Net — dashboards for the Aristophanic comedies</title>
+<meta name="description" content="Generated dashboards of SkeneGraph-Net 2.1.0: network analysis of the eleven Aristophanic comedies, encoded in TEI/XML with the SkeneGraph schema.">
+<style>
+  :root {
+    --bg: #fafafa; --panel: #ffffff; --border: #e0e0e0;
+    --ink: #1a1a1a; --muted: #666; --accent: #1a5fb4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 16px 64px;
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 16px; line-height: 1.55;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; }
+  header { padding: 48px 0 8px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 0.95rem; margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 40px 0 10px; }
+  p { margin: 0 0 14px; }
+  a { color: var(--accent); }
+  .card {
+    display: block; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 6px; padding: 16px 18px; margin: 0 0 12px;
+    text-decoration: none; color: inherit;
+  }
+  .card:hover { border-color: var(--accent); }
+  .card h3 { margin: 0 0 4px; font-size: 1.05rem; color: var(--accent); }
+  .card p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+  ul.plays { list-style: none; padding: 0; margin: 0;
+             display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 6px; }
+  ul.plays a { display: block; padding: 7px 10px; background: var(--panel);
+               border: 1px solid var(--border); border-radius: 4px;
+               text-decoration: none; font-size: 0.92rem; }
+  ul.plays a:hover { border-color: var(--accent); }
+  code { background: #f0f0f0; border-radius: 3px; padding: 1px 5px; font-size: 0.88em; }
+  pre { background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+        padding: 12px 14px; overflow-x: auto; font-size: 0.86rem; margin: 0 0 14px; }
+  pre code { background: none; padding: 0; }
+  .note { font-size: 0.9rem; color: var(--muted); }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border);
+           font-size: 0.86rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>SkeneGraph-Net — dashboards</h1>
+  <p class="sub">Generated output of version 2.1.0, 20 December 2026</p>
+</header>
+
+<p>SkeneGraph is a TEI/XML annotation schema for Greek drama that records stage
+events: entrances, exits, assertions of presence, and changes of state.
+SkeneGraph-Net is the network-analysis application built on it. The pages
+below are its output for the eleven Aristophanic comedies as they stand in the
+SkeneGraph corpus.</p>
+
+<p>They are the application's own dashboards, not a separate demonstration, so
+what you see here is what a run on your own machine produces.</p>
+
+<h2>Start here</h2>
+
+<a class="card" href="corpus_dashboard.html">
+  <h3>The eleven comedies →</h3>
+  <p>The corpus dashboard: network-level and per-character metrics for every
+  play, under three segmentations and three network models, with charts on
+  cast composition, network scaling, typology, chorus presence, and segment
+  granularity, and a Methods tab that gives each formula.</p>
+</a>
+
+<a class="card" href="Lysistrata/dashboard.html">
+  <h3><em>Lysistrata</em> →</h3>
+  <p>One play in full: the static graph, the per-segment dynamic graph with
+  playback, the order and word curves, the beat chart, the character ×
+  segment heatmap, the speech-concentration table, and the annotated TEI
+  source the whole analysis is read from.</p>
+</a>
+
+<a class="card" href="Acharnians/dashboard.html">
+  <h3><em>Acharnians</em> →</h3>
+  <p>The second play, so that the corpus command and the corpus dashboard
+  have more than one to work on.</p>
+</a>
+
+<h2>The other nine comedies</h2>
+
+<p>The corpus dashboard covers all eleven, but a per-play dashboard is
+published here only for the two that ship with the application, because a
+play dashboard carries the play's annotated TEI inside it and the SkeneGraph
+corpus is not yet deposited as an edition of its own. Run the application on
+the corpus to build the other nine.</p>
+
+<h2>Reading them</h2>
+
+<p>Each dashboard is a single HTML file that carries its data, D3, and KaTeX
+inside itself. It loads nothing from the network, so a saved copy works
+offline, and every chart can be exported as an SVG figure with a caption
+recording the view it came from. The <em>Methods &amp; formulas</em> tab states
+what each metric measures and how the segmentations and the network models are
+defined.</p>
+
+<h2>Running it yourself</h2>
+
+<p>The application reads TEI files encoded with the SkeneGraph schema, and
+DraCor files with DraCor's own segments and its co-speaking network. Two
+sample plays ship with it, so the quickstart needs no corpus:</p>
+
+<pre><code>git clone https://github.com/s8stchro/SkeneGraph-Net.git
+cd SkeneGraph-Net
+pip install -r requirements.txt
+python app.py analyze examples/Ar-07-Lys.xml</code></pre>
+
+<p class="note">That writes <code>output/Lysistrata/dashboard.html</code>.
+<code>python app.py corpus examples/</code> builds a corpus dashboard from the
+two samples, and <code>python app.py</code> with no arguments opens a guided
+prompt. To work without a console, open the window with
+<code>pythonw gui.py</code>.</p>
+
+<h2>Software, texts, and licences</h2>
+
+<p>SkeneGraph-Net is released under the Apache-2.0 licence:
+<a href="https://github.com/s8stchro/SkeneGraph-Net">source on GitHub</a>,
+archived at <a href="https://doi.org/10.5281/zenodo.20548973">doi:10.5281/zenodo.20548973</a>,
+which resolves to the latest release.</p>
+
+<p>The texts of the two plays published here, carried in each play
+dashboard's <em>TEI source</em> tab, are licensed
+<strong>CC BY-SA 4.0</strong>, not Apache-2.0. The base Greek text comes from
+the Perseus Digital Library, digitised under the supervision of Lisa Cerrato,
+William Merrill, Elli Mylonas, and David Smith, with the TEI P5 / EpiDoc
+conversion by Aurélien Berra and Gregory Crane as principal investigator of the
+Perseus Project, Tufts University. The editorial additions — scene divisions,
+dramatic-structure annotations, and stage directions — are by Stylianos
+Chronopoulos (2025) under the same licence. Each file's
+<code>&lt;teiHeader&gt;</code> records the provenance in full, with the CTS-URN
+of the text it was built from. If you redistribute the texts or derivatives of
+them, attribute Perseus and the editor, and keep the ShareAlike terms.</p>
+
+<footer>
+  Generated by SkeneGraph-Net 2.1.0 on 20 December 2026 ·
+  <a href="https://github.com/s8stchro/SkeneGraph-Net">github.com/s8stchro/SkeneGraph-Net</a>
+</footer>
+
+</div>
+</body>
+</html>
