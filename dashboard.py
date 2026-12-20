@@ -466,6 +466,10 @@ main {{ padding: 12px 16px; }}
   display: flex; justify-content: space-between; align-items: baseline; }}
 .panel h3 .hint {{ font-size: 11px; text-transform: none; letter-spacing: 0;
   color: #999; font-weight: normal; }}
+/* A toggle in a panel's heading wraps as one piece: a narrow window used
+   to leave the box at the end of a line and its words on the next. */
+.panel h3 .hint label {{ display: inline-block; white-space: nowrap;
+  margin-left: 8px; }}
 #static-graph {{ width: 100%; height: 800px; cursor: grab; }}
 #static-graph:active {{ cursor: grabbing; }}
 /* Dynamic graph: narrower than the static panel (per-segment graphs have
@@ -580,7 +584,10 @@ main {{ padding: 12px 16px; }}
 .controls input[type=range] {{ flex: 1; min-width: 120px; }}
 .controls button {{ padding: 4px 12px; border: 1px solid var(--border);
   background: white; cursor: pointer; border-radius: 3px; }}
-.controls .seg-info {{ font-size: 12px; color: var(--muted); min-width: 320px;
+/* Wide enough for the usual description, and free to grow for a long
+   segment label; the floor was 320px, which pushed the key beside it onto
+   a line of its own in a panel of ordinary width. */
+.controls .seg-info {{ font-size: 12px; color: var(--muted); min-width: 230px;
   font-family: ui-monospace, SFMono-Regular, monospace; }}
 .controls .speed-group {{ display: flex; align-items: center; gap: 6px;
   font-size: 11px; color: var(--muted); min-width: 220px; }}
@@ -626,8 +633,21 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
 .link {{ stroke: #aaa; stroke-opacity: 0.4; }}
 .legend {{ font-size: 11px; color: var(--muted); margin-top: 8px;
   display: flex; gap: 12px; flex-wrap: wrap; }}
-.legend span.swatch {{ display: inline-block; width: 10px; height: 10px;
-  border-radius: 50%; vertical-align: middle; margin-right: 3px; }}
+.legend span.swatch, .seg-key span.swatch {{ display: inline-block;
+  width: 10px; height: 10px; border-radius: 50%; vertical-align: middle;
+  margin-right: 3px; }}
+/* The dynamic graph's key, in the controls row beside the segment's
+   description; shown only while a segment is selected. */
+.controls .seg-key {{ display: flex; gap: 10px; align-items: center;
+  margin-left: auto; font-size: 11px; color: var(--muted);
+  white-space: nowrap; }}
+.controls .seg-key[hidden] {{ display: none; }}
+.seg-key span.swatch-silent {{ border-radius: 2px; background: #bbbbbb; }}
+.seg-key span.swatch-hatch {{ border-radius: 2px;
+  background: repeating-linear-gradient(45deg, #a50f15 0 1.5px,
+                                        #fde0dd 1.5px 4px); }}
+.seg-key span.swatch-ramp {{ border-radius: 2px; width: 44px;
+  background: linear-gradient(to right, #fcbba1, #a50f15); }}
 /* The heatmap's key: square swatches painted as its cells are -- grey for a
    silent presence, the cells' own hatch where the text is not transmitted,
    the cells' own ramp for words. */
@@ -764,7 +784,14 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
     <h3>Dynamic network (per segment)
       <button class="fullscreen-toggle" id="dyn-fullscreen-btn"
               title="Toggle fullscreen (Esc to exit)">&#x26F6; fullscreen</button>
-      <span class="hint">click a segment on the timeline, a beat-chart node, or a table row; use &lt; / &gt; / play</span>
+      <span class="hint">click a segment on the timeline, a beat-chart node, or a table row; or step with the buttons below
+        <label title="node size by the degree so far: the graph over the segments up to the one selected, instead of the degree in the whole play">
+          <input type="checkbox" id="cumulative-size"> size: degree so far
+        </label>
+        <label title="hold each segment in proportion to its words while playing, instead of holding every one for the same time; the pace slider stays the average">
+          <input type="checkbox" id="pace-by-length"> pace: by length
+        </label>
+      </span>
     </h3>
     <!-- Controls live inside the dynamic panel so they go fullscreen
          along with it.  The hidden seg-slider keeps the existing
@@ -781,6 +808,18 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
         <span class="val" id="play-speed-v">1.5s</span>
       </div>
       <div class="seg-info" id="seg-info">static (all segments)</div>
+      <!-- What the node fills mean while a segment is selected.  Beside the
+           segment's description rather than inside the chart, where it stood
+           over the nodes; `legend-inline` is what the figure exporter reads a
+           key from. -->
+      <span class="seg-key legend-inline" id="dyn-word-key" hidden>
+        <span><span class="swatch swatch-ramp" data-swatch="ramp"
+                    data-colors="#fcbba1 #a50f15"></span><span
+              id="dyn-word-scale">words</span></span>
+        <span><span class="swatch swatch-silent" data-swatch="solid"></span>silent</span>
+        <span><span class="swatch swatch-hatch" data-swatch="hatch"
+                    data-colors="#a50f15 #fde0dd"></span>text not transmitted</span>
+      </span>
     </div>
     <svg id="segment-timeline"></svg>
     <svg id="dynamic-graph"></svg>
@@ -888,6 +927,17 @@ const STATE = {{
   // second answers "what makes an edge?" (segment level).  See methods §0.
   muteMode: "full",
   showLabels: true,
+  // Dynamic graph, node size.  False: the degree in the play's graph, the
+  // size the node has in the static graph, which does not move as the
+  // reader scrubs.  True: the degree so far -- the graph over the segments
+  // up to and including the one selected, the "dynamic cumulative" network
+  // of Labatut & Bost 2019, section 5.2.1.  See methods section 8.
+  cumulativeSize: false,
+  // Playback, dwell per segment.  False: every segment is held for the
+  // pace slider's interval.  True: held in proportion to its words, so
+  // the play runs past at something nearer its own speed.  See methods
+  // section 8 for the clamp and the normalisation.
+  paceByLength: false,
   // X-axis mode for the beat chart.
   //   "segment" -> equal-width segment index (default)
   //   "word"   -> transitions placed at their cumulative word position
@@ -914,6 +964,45 @@ const STATE = {{
 // means no aggregation control at all.  Derived from the payload rather
 // than from the relations, so every box has a block behind it.
 const AGGREGATE_GROUPS = ((DATA.play && DATA.play.aggregate_groups) || []).slice();
+
+// One scale for how much a character speaks in a segment, used by the
+// dynamic graph and by the heatmap, which show that same quantity.
+//
+// The frame is the play's own, taken over every spine, model and
+// aggregation state the dashboard can show, so a tone means the same
+// number of words in all of them; fitted to the view or to the segment at
+// hand, it would make every segment's loudest speaker equally dark.
+//
+// The frame runs to four times the median speech-in-a-segment, rounded to
+// a power of two, rather than to the longest: with the longest at one end
+// -- a thousand words and more, where the median is seventy -- nearly
+// every speech in the play lands in the palest fifth of the ramp.  Since
+// the scale is a square root, the median sits exactly at the middle of
+// it.  What runs past the top is drawn at the top and the key says so.
+const WORD_RAMP = d3.interpolateRgb("#fcbba1", "#a50f15");
+const SILENT_GREY = "#bbbbbb";
+const WORD_TONE = (function () {{
+  const vals = [];
+  const scan = block => {{
+    for (const s of (block && block.segments) || []) {{
+      const by = s.words_by_speaker || {{}};
+      for (const id in by) if (by[id] > 0) vals.push(by[id]);
+    }}
+  }};
+  for (const spine of Object.values(DATA.segmentations || {{}})) {{
+    scan(spine);
+    for (const v of Object.values(spine.variants || {{}})) scan(v);
+  }}
+  if (!vals.length) return {{anchor: 1, top: 4, over: false}};
+  vals.sort((a, b) => a - b);
+  const half = vals.length / 2;
+  const median = vals.length % 2
+    ? vals[(vals.length - 1) / 2] : (vals[half - 1] + vals[half]) / 2;
+  const anchor = Math.pow(2, Math.round(Math.log2(Math.max(1, median))));
+  return {{anchor: anchor, top: anchor * 4,
+          over: vals[vals.length - 1] > anchor * 4}};
+}})();
+const wordTone = w => WORD_RAMP(Math.min(1, Math.sqrt(w / WORD_TONE.top)));
 
 // Click-to-focus on a static-graph node: dim everything except that node,
 // its direct neighbours, and the edges connecting them.  The focus state
@@ -1049,6 +1138,9 @@ function figureProvenance(panel) {{
     const segs = (currentSegData() || {{}}).segments || [];
     const seg = segs.find(s => s.id === STATE.segmentIdx);
     if (seg) bits.push("segment " + (seg.label || seg.id));
+    // Node size is not the same measure in the two states of the toggle,
+    // so a figure of this panel has to say which it carries.
+    if (STATE.cumulativeSize) bits.push("size: degree so far");
   }}
   return {{
     caption: bits.join(" \\u00b7 "),
@@ -1189,6 +1281,65 @@ function oneBody(partOf, a, b) {{
       || (partOf.has(b) && partOf.get(b).has(a));
 }}
 function visibleEdges() {{ return currentSegData().edges; }}
+
+// The degree each character has in the play so far, segment by segment:
+// `casts[i]` is the cast of segment i under the active model, and the
+// graph at i is the one built from segments 0..i, less the pairs a
+// collective forms with its own parts.  Returns one map per segment.
+// Monotone by construction -- a partner met is never unmet -- and the last
+// map is the degree in the static graph.
+function cumulativeDegrees(casts, isOneBody) {{
+  const met = new Map();
+  const out = [];
+  for (const cast of casts) {{
+    for (const a of cast) {{
+      if (!met.has(a)) met.set(a, new Set());
+      for (const b of cast) {{
+        if (a !== b && !(isOneBody && isOneBody(a, b))) met.get(a).add(b);
+      }}
+    }}
+    const frame = {{}};
+    met.forEach((partners, id) => {{ frame[id] = partners.size; }});
+    out.push(frame);
+  }}
+  return out;
+}}
+
+// How long each segment is held on screen during playback, as a multiple
+// of the pace slider's interval.  A segment's share of the words would
+// swing from nothing (a doorway segment with no speech, 3% of them) to
+// nearly ten times the mean, so the proportion is clamped to a quarter and
+// four times, and the factors are then divided by their own mean: the
+// slider keeps meaning the average seconds a segment is held, and a
+// playthrough takes as long with the pacing on as without it.
+const DWELL_FLOOR = 0.25, DWELL_CEILING = 4;
+function dwellFactors(words) {{
+  const mean = words.reduce((a, b) => a + b, 0) / (words.length || 1);
+  if (!mean) return words.map(() => 1);
+  const raw = words.map(
+    w => Math.min(DWELL_CEILING, Math.max(DWELL_FLOOR, w / mean)));
+  const rawMean = raw.reduce((a, b) => a + b, 0) / raw.length;
+  return raw.map(f => f / rawMean);
+}}
+
+// Built once per view and kept until the view changes: the spine, the
+// model and the aggregation state each give a different sequence of casts.
+let _cumCache = {{key: null, frames: null}};
+function cumulativeDegreeAt(segmentId) {{
+  const data = currentSegData() || {{}};
+  const key = [STATE.seg, STATE.muteMode,
+               Array.from(STATE.aggregateGroups || []).sort().join(",")].join("|");
+  if (_cumCache.key !== key) {{
+    const partOf = partOfMap();
+    _cumCache = {{
+      key: key,
+      frames: cumulativeDegrees((data.segments || []).map(castOf),
+                                (a, b) => oneBody(partOf, a, b)),
+    }};
+  }}
+  const i = (data.segments || []).findIndex(s => s.id === segmentId);
+  return i < 0 ? {{}} : (_cumCache.frames[i] || {{}});
+}}
 // Per-segment cast under the active network model.  Used by DCR / sigma /
 // beat chart, and matching the cast the pipeline hands to the plot-dynamics
 // indices, so every per-segment reading on the page answers for one model:
@@ -1591,22 +1742,49 @@ function renderDynamicGraph() {{
     .data(chars, d => d.id).enter().append("g")
     .attr("class", d => "node" + (presentSet.has(d.id) ? "" : " absent"))
     .attr("transform", d => {{ const p = proj(d.id); return `translate(${{p.x}},${{p.y}})`; }});
-  // Dynamic-graph node size:
-  //   - When scrubbing a specific segment, size encodes per-segment words
-  //     spoken by this character (log2-compressed so a 200-word speech
-  //     isn't 40x the area of a 5-word one).  Reacts as the user scrubs.
-  //   - On the static-aggregate frame (`seg` null, segmentIdx === -1),
-  //     size matches the bold static-graph encoding (degree-based) so the
-  //     dynamic panel's overview view is consistent with the big static
-  //     graph above it.
+  // Node size is the play-level degree here as in the static graph above,
+  // and does not move as the reader scrubs: inside a segment the cast is
+  // joined into a clique, so every character present has the same degree,
+  // and sizing by it would say no more than the number of dots already
+  // does.  What varies within a segment is speech, and the fill carries
+  // it -- silent, performing where the text is not transmitted, or words,
+  // on the heatmap's ramp over one scale for the whole play.
   const wordsOf = id => (seg && seg.words_by_speaker)
     ? (seg.words_by_speaker[id] || 0) : 0;
-  const radius = d => seg
-    ? 3 + Math.log2(1 + wordsOf(d.id)) * 1.5
-    : 3 + Math.sqrt(d.degree) * 2.8;
+  // With "degree so far" asked for, and a segment selected, the size is
+  // the degree in the graph built up to that segment; otherwise it is the
+  // degree in the play, which is also what the last segment's cumulative
+  // graph gives.  `degreeOf` is what the tooltip reports.
+  const cumulative = STATE.cumulativeSize && seg;
+  const soFar = cumulative ? cumulativeDegreeAt(seg.id) : null;
+  const degreeOf = d => cumulative ? (soFar[d.id] || 0) : d.degree;
+  const radius = d => 3 + Math.sqrt(degreeOf(d)) * 2.8;
+  const speakingNow = new Set((seg && seg.speakers) || []);
+  const hatchId = "dyn-notext-hatch";
+  if (seg) {{
+    svg.append("defs").append("pattern").attr("id", hatchId)
+      .attr("patternUnits", "userSpaceOnUse").attr("width", 4).attr("height", 4)
+      .attr("patternTransform", "rotate(45)")
+      .call(p => {{
+        p.append("rect").attr("width", 4).attr("height", 4).attr("fill", "#fde0dd");
+        p.append("line").attr("x1", 0).attr("y1", 0).attr("x2", 0).attr("y2", 4)
+          .attr("stroke", "#a50f15").attr("stroke-width", 1.5);
+      }});
+  }}
+  // Without a segment the panel shows the play as a whole, and the fill is
+  // the role, as in the static graph.
+  const fillFor = d => {{
+    if (!seg) return nodeColor(d);
+    const w = wordsOf(d.id);
+    if (w > 0) return wordTone(w);
+    if (speakingNow.has(d.id)) return "url(#" + hatchId + ")";
+    return SILENT_GREY;
+  }};
   nodeSel.append("circle")
     .attr("r", radius)
-    .attr("fill", nodeColor);
+    .attr("fill", fillFor)
+    .attr("stroke", d => (seg && presentSet.has(d.id)) ? "#777" : "none")
+    .attr("stroke-width", 0.8);
   nodeSel.append("text")
     .attr("x", d => radius(d) + 1)
     .attr("y", 3)
@@ -1614,9 +1792,35 @@ function renderDynamicGraph() {{
     .text(d => d.name);
   nodeSel.append("title").text(d => {{
     const w = wordsOf(d.id);
-    return d.name + " (" + d.id + ")"
-      + (seg ? "\\nwords this segment: " + w : "");
+    const state = !seg ? ""
+      : w > 0 ? "\\nwords this segment: " + w
+      : speakingNow.has(d.id) ? "\\nperforms this segment, text not transmitted"
+      : presentSet.has(d.id) ? "\\npresent, silent this segment"
+      : "\\nnot on stage this segment";
+    // Which degree the size is read off; never the one inside the segment,
+    // which is the same for everyone there.  Both are given while the
+    // cumulative size is on, so the growth can be read against the end.
+    const deg = cumulative
+      ? "degree so far: " + (soFar[d.id] || 0) + " (in the play: " + d.degree + ")"
+      : "degree in the play: " + d.degree;
+    return d.name + " (" + d.id + ")\\n" + deg + state;
   }});
+  showWordKey(!!seg);
+}}
+
+// The key for those fills lives in the controls row, beside the segment's
+// description: inside the chart it stood over the nodes, which keep the
+// static graph's positions and go where they will.  The ramp's numbers are
+// written into its label, so the key reads as a scale and an exported
+// figure carries the numbers with it.
+function showWordKey(on) {{
+  const key = document.getElementById("dyn-word-key");
+  if (!key) return;
+  key.hidden = !on;
+  if (!on) return;
+  document.getElementById("dyn-word-scale").textContent =
+    "words: 0 \\u2013 " + WORD_TONE.anchor + " \\u2013 "
+    + (WORD_TONE.over ? "\\u2265" : "") + WORD_TONE.top;
 }}
 
 // -------------------------------------------------------------------- size-over-segments chart
@@ -2182,24 +2386,12 @@ function renderHeatmap() {{
   svg.selectAll("*").remove();
   svg.attr("viewBox", `0 0 ${{w}} ${{h}}`);
 
-  // Per-cell max words for colour normalisation.  Computed across the
-  // visible character set under the current sort, so different mute /
-  // aggregation modes get appropriately-scaled red intensity.
-  let maxV = 0;
-  segs.forEach(s => {{
-    const vbs = s.words_by_speaker || {{}};
-    for (const id of rows.map(r => r.id)) {{
-      const v = vbs[id] || 0;
-      if (v > maxV) maxV = v;
-    }}
-  }});
-  // sqrt scaling so low-word cells still read as clearly red rather
-  // than washed-out pink.  Ramp endpoints are pushed darker on both
-  // sides (Brewer Reds palette, steps 3 and 8) so the gradient is
-  // visible across the play's typical word-count range.
-  const redScale = d3.scaleSqrt()
-    .domain([0, Math.max(1, maxV)]).range([0, 1]);
-  const colourSpeaking = d3.interpolateRgb("#fcbba1", "#a50f15");
+  // Words are toned on the play's own scale (`WORD_TONE`), the one the
+  // dynamic graph uses, so a red means the same number of words in both
+  // panels and in every model and aggregation state.  It was the largest
+  // cell of the matrix at hand, which moved the meaning of a colour from
+  // one view to the next and, with one long speech in the play, left the
+  // rest of the matrix in the palest end of the ramp.
   // Darker silent-present grey so it stands out against the page bg
   // and is unmistakably distinguishable from "absent" (transparent).
   const colourSilent = "#bbbbbb";
@@ -2256,7 +2448,7 @@ function renderHeatmap() {{
     .attr("height", cellH - 0.5)
     .attr("fill", d => {{
       if (!d.present) return "transparent";
-      if (d.words > 0) return colourSpeaking(redScale(d.words));
+      if (d.words > 0) return wordTone(d.words);
       if (d.speaks) return "url(#" + hatchId + ")";
       return colourSilent;
     }})
@@ -2472,21 +2664,35 @@ function setupControls() {{
     STATE.segmentIdx = Math.min(range.max, Math.max(range.min - 1, STATE.segmentIdx) + 1);
     updateSlider(); renderDynamicGraph(); renderInfo();
   }});
+  // How long the segment now on screen is held.  Chained timeouts rather
+  // than one interval, so the dwell can differ from segment to segment;
+  // with the pacing off every factor is 1 and this is the old interval.
+  function dwellMs() {{
+    if (!STATE.paceByLength) return STATE.playSpeed;
+    const segs = (currentSegData() || {{}}).segments || [];
+    const i = segs.findIndex(s => s.id === STATE.segmentIdx);
+    if (i < 0) return STATE.playSpeed;
+    return STATE.playSpeed * dwellFactors(segs.map(s => s.word_count || 0))[i];
+  }}
   function startPlayback(btn) {{
     STATE.playing = true; btn.textContent = "pause";
+    const stop = () => {{
+      clearTimeout(STATE.playTimer); STATE.playing = false; btn.textContent = "play";
+    }};
     const tick = () => {{
       const range = _segIdRange();
-      if (STATE.segmentIdx >= range.max) {{
-        clearInterval(STATE.playTimer); STATE.playing = false; btn.textContent = "play"; return;
-      }}
+      if (STATE.segmentIdx >= range.max) {{ stop(); return; }}
       STATE.segmentIdx = Math.max(range.min - 1, STATE.segmentIdx) + 1;
       updateSlider(); renderDynamicGraph(); renderInfo();
+      // Scheduled after the step, so the segment just drawn sets its own
+      // dwell and a change of pacing takes hold at the next one.
+      STATE.playTimer = setTimeout(tick, dwellMs());
     }};
-    STATE.playTimer = setInterval(tick, STATE.playSpeed);
+    STATE.playTimer = setTimeout(tick, dwellMs());
   }}
   document.getElementById("seg-play").addEventListener("click", function() {{
     if (STATE.playing) {{
-      clearInterval(STATE.playTimer); STATE.playing = false; this.textContent = "play";
+      clearTimeout(STATE.playTimer); STATE.playing = false; this.textContent = "play";
     }} else {{
       startPlayback(this);
     }}
@@ -2500,7 +2706,7 @@ function setupControls() {{
     STATE.playSpeed = +speed.value;
     speedVal.textContent = fmtSpeed(STATE.playSpeed);
     if (STATE.playing) {{
-      clearInterval(STATE.playTimer);
+      clearTimeout(STATE.playTimer);
       startPlayback(document.getElementById("seg-play"));
     }}
   }});
@@ -2575,6 +2781,19 @@ function setupControls() {{
     d3.selectAll("#static-graph .node text, #dynamic-graph .node text")
       .attr("display", STATE.showLabels ? null : "none");
   }});
+  // Node size in the dynamic graph: the degree in the play, or the degree
+  // so far.  Only that panel is affected, so only it is redrawn.
+  const cumBox = document.getElementById("cumulative-size");
+  if (cumBox) cumBox.addEventListener("change", (e) => {{
+    STATE.cumulativeSize = e.target.checked;
+    renderDynamicGraph();
+  }});
+  // Dwell per segment during playback.  Nothing to redraw, and nothing to
+  // restart: the next step reads the flag when it schedules itself.
+  const paceBox = document.getElementById("pace-by-length");
+  if (paceBox) paceBox.addEventListener("change", (e) => {{
+    STATE.paceByLength = e.target.checked;
+  }});
   // X-axis mode toggle for the beat chart only.
   document.getElementById("chart-xmode").addEventListener("change", (e) => {{
     STATE.chartXMode = e.target.checked ? "word" : "segment";
@@ -2610,7 +2829,7 @@ function setupControls() {{
 // -------------------------------------------------------------------- render
 function render() {{
   if (STATE.playing) {{
-    clearInterval(STATE.playTimer); STATE.playing = false;
+    clearTimeout(STATE.playTimer); STATE.playing = false;
     document.getElementById("seg-play").textContent = "play";
   }}
   // Tab / mute toggle = full re-render: drop any node focus since the

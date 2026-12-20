@@ -37,7 +37,10 @@ def page_function(source: str, name: str) -> str:
     for j in range(source.index("{", source.index(")", start)), len(source)):
         depth += {"{": 1, "}": -1}.get(source[j], 0)
         if depth == 0:
-            return source[start:j + 1]
+            # The page is a format template, so its braces come doubled.
+            # Node reads a doubled block as a nested one and runs it either
+            # way, but an object literal has to be undoubled to parse.
+            return source[start:j + 1].replace("{{", "{").replace("}}", "}")
     raise AssertionError(f"{name} does not close")
 
 

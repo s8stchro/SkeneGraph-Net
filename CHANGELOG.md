@@ -4,23 +4,47 @@ All notable changes to SkeneGraph-Net are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.0] — unreleased (planned for mid-December 2026)
+## [Unreleased]
+
+## [2.1.0] — 2026-12-20
 
 Release candidates tagged on GitHub for review, not deposited on Zenodo:
 [2.1.0-rc.1] on 2026-11-29, and [2.1.0-rc.2] on 2026-11-30, which adds the
 window (`gui.py`).
 
 A minor version. The app reads DraCor files, with DraCor's own segments and
-the co-speaking network, and can be run from a window without a console. The per-play dashboard's speech-concentration table
-gains a column and lists every speaking part, and two definitions change:
-cast composition is counted over the characters who enter a segment, which
-moves the `demographics` block of `metrics.json` for five of the eleven
-comedies, and the average path length of a disconnected graph is taken over
-all its components, which moves six views of *Ecclesiazusae*. For SkeneGraph
-files the graphs, the command line and every other exported file are as in
-2.0.0.
+the co-speaking network, and can be run from a window without a console. The
+per-play dashboard's speech-concentration table gains a column and lists
+every speaking part, and two definitions change: cast composition is counted
+over the characters who enter a segment, which moves the `demographics`
+block of `metrics.json` for five of the eleven comedies, and the average
+path length of a disconnected graph is taken over all its components, which
+moves six views of *Ecclesiazusae*.
+
+The dashboards carry most of the rest. A node's size now means one thing in
+every network view — the degree in the play — with speech carried by the
+fill, on one word scale shared with the heatmap; the dynamic graph can
+instead size a node by the degree it has reached so far, or hold each
+segment on screen in proportion to its words. The corpus dashboard gained a
+segment-granularity chart, the one chart that reads two spines at once.
+
+For SkeneGraph files the graphs, the command line and every other exported
+file are as in 2.0.0.
 
 ### Added
+
+- **A published demonstration.** The dashboards this release generates are
+  served at <https://s8stchro.github.io/SkeneGraph-Net/>, from the
+  repository's `gh-pages` branch, so the output can be read in a browser
+  with nothing installed: the corpus dashboard for the eleven Aristophanic
+  comedies, which holds derived metrics and no text, and a per-play
+  dashboard for each of the two plays in `examples/`. The other nine keep
+  their rows in the corpus view without a link, because a play dashboard
+  carries the play's annotated TEI inside it and the SkeneGraph corpus is
+  not yet deposited as an edition of its own. The branch lies outside the
+  tags, so no release archive and no Zenodo deposit carries the generated
+  files; the record points at the site instead, through its description
+  and an `isSupplementedBy` identifier.
 
 - **DraCor files.** A DraCor TEI file can be analysed with `analyze` and
   `corpus`. It is recognised by `<TEI type="dracor">`, `<publisher
@@ -67,7 +91,120 @@ files the graphs, the command line and every other exported file are as in
   uses; the command line, and the files it accepts and refuses, are
   unchanged. New tests in `tests/test_gui.py`.
 
+- **Segment granularity, a corpus chart.** One dot per play: middle-seq
+  segments against the mean number of stage-direction segments for each
+  middle-seq segment, with the median words a stage-direction segment
+  holds in the dot's tone. The spines cut the same text independently
+  rather than one nesting inside the other, so the quantity is a ratio of
+  the two counts. Over the eleven comedies the ratio runs from 0.88 in
+  *Thesmophoriazusae*, the one play the milestones cut finer than the
+  stage events do, to 3.00 in *Lysistrata* — a spread of 3.4 that play
+  length does not account for, since it cancels out of a ratio. The words
+  a segment holds on average is not plotted, because it is an identity: a
+  segment holds `W/n` words by definition, so mean against `n` would draw
+  one hyperbola per play, and over this corpus, whose lengths differ by
+  half while the stage-direction counts differ threefold, log `n` alone
+  accounts for 90% of the variance in the log mean. The tone is the median
+  rather than the mean, the distributions being badly skewed (*Acharnians*
+  78 words a segment on average against a median of 34), on a scale fixed
+  over every play, model and aggregation state: the power of two nearest
+  the longest median in the corpus, 128 words, with anything above it
+  clamped and the key marking that end `≥`. It is the one chart that reads
+  two spines at once, so the segmentation tabs leave it where it is while
+  the model and the aggregation move it, and an exported figure's caption
+  says "sd and middle-seq segmentations" rather than naming one. A corpus
+  without both spines, a DraCor one among them, does not show the panel.
+  `segOf` now takes an optional spine and the scatter's accessors receive
+  the play as well as its block.
+
 ### Changed
+
+- **The sd spine is described by its `<stage>`, not by its `<move>`.** The
+  README said a segment opens at every `<move>` that changes who is on
+  stage and Methods §0 at each `<stage>` "containing a move", both of
+  which read as one move to a `<stage>`. A `<stage>` may hold several, and
+  one segment opens per `<stage>` holding at least one structural move,
+  its moves all taking effect at that boundary — the grouping is how the
+  encoder marks a single beat. Multi-move stages are common: 19 of
+  *Acharnians*' 95, 5 of *Lysistrata*'s 64, where 70 structural moves give
+  63 segments, the last of them shared by the final exit and the empty
+  marker that closes the play. Wording only; the segmenter is unchanged.
+
+- **A node's size means one thing in every network view, and speech is
+  carried by colour.** The static graph sized nodes by degree, the dynamic
+  one by log₂ of the words a character spoke in the segment on screen, so a
+  dot changed its meaning when the reader scrubbed — and inside a segment,
+  where the cast is joined into a clique and every character present has
+  degree |Sᵢ| − 1, a size read off degree would have said no more than the
+  number of dots. Size is now the degree in the play's own graph
+  everywhere, `3 + 2.8·√deg(v)`, and does not move while scrubbing — so two
+  characters on stage together still differ in size, by what each is in the
+  play as a whole: in *Lysistrata*'s segment 62 all twelve present have
+  segment degree 11, while their degrees in the play run from 13 to
+  Lysistrate's 37, which is what the sizes show. §8 and the node tooltip
+  ("degree in the play") say which degree it is. What varies within a
+  segment is speech, and the fill shows it, in the heatmap's three states:
+  grey where a character stands silent, the hatch where the segment gives
+  them a speech whose text is not transmitted, and otherwise the red ramp
+  over their words.
+
+  One scale serves the whole play, taken over every spine, model and
+  aggregation state, so a red means the same number of words in all of them
+  and in the heatmap, which shows the same quantity and used to rescale
+  itself to whichever matrix was on screen. It is a square root ending at
+  four times the median speech-in-a-segment, rounded to a power of two,
+  rather than at the longest speech: across the eleven comedies the median
+  is 72 words and the longest 1,946, and a frame ending there left 86% of
+  all speeches inside the palest fifth of the ramp. With the frame at four
+  times the median, that 86% spreads over the whole ramp and the rest is
+  drawn at its top; since the scale is a square root, the median falls at
+  the middle of the bar. In *Acharnians* the ticks read 0, 32 and ≥128.
+
+  The key stands in the dynamic panel's controls row, beside the segment's
+  description, and only while a segment is selected: *words: 0 – 32 – ≥128*
+  for *Acharnians*, with the two states that are no quantity. Drawn inside
+  the chart first, it sat over the nodes, which keep the static layout's
+  positions. Its numbers are in its label, so an exported figure carries the
+  scale and not merely a gradient; a key the page is hiding now reaches no
+  figure at all. Methods §8 says why degree cannot be the per-segment
+  encoding, and §10 points at the shared scale. Verified on the corpus: the data exports (CSV, GEXF, GraphML,
+  `metrics.json`) are byte-identical, the GEXF timestamp apart.
+
+- **The dynamic graph can size its nodes by the degree so far.** A
+  checkbox in the panel's header, *size: degree so far*, reads the size off
+  the graph over the segments up to the one selected rather than off the
+  play entire: `3 + 2.8·√deg(v)` in `G≤ᵢ`, built as `G` is, each segment's
+  cast joined into a clique less the pairs a collective forms with its own
+  parts. A node grows as the play brings its character together with more
+  of the cast and never shrinks, and at the last segment the sizes are the
+  static graph's. This is the dynamic cumulative network of Labatut & Bost
+  2019 (§5.2.1), drawn for drama by Xanthos, Pante, Rochat & Grandjean (DH
+  2016) and used by Min & Park (CompleNet 2016) to read plot phases. Off by
+  default, so the fixed size stays what the dashboard opens with; the
+  tooltip then gives both degrees, and an exported figure's caption names
+  the measure. A window of the last *k* segments was measured and dropped:
+  a window is a union of cliques, so a window of three stage-direction
+  segments leaves 71% of frames with one size for every node and one of
+  five 51%, while a window wide enough to vary agrees with the degree in
+  the play at ρ = 0.75; the cumulative graph leaves 15% of frames flat and
+  shows 7.5 distinct sizes a frame in *Lysistrata*. Methods §8 documents
+  both. The data exports do not move.
+
+- **Playback can hold a segment for as long as the segment is.** A second
+  checkbox in the panel's header, *pace: by length*, gives each segment a
+  dwell in proportion to its words while the play runs, as the timeline
+  strip already gives each a width in proportion to its words. The factor
+  is `wᵢ / w̄`, clamped to a quarter and four times and then divided by the
+  mean of the clamped factors, so the pace slider still reads as the
+  average seconds a segment is held and a playthrough takes as long either
+  way — measured at 20.0s against 20.1s over *Lysistrata*'s 63 segments,
+  with dwells running from 82ms to 1,277ms instead of a flat 307ms. The
+  clamp is what the corpus asks for: on the stage-direction spine 3% of
+  segments have no words at all and the longest runs to 9.7 times its
+  play's mean. Off by default. Playback is now a chain of timeouts rather
+  than one interval, so the dwell can differ from segment to segment;
+  pause, resume and the pace slider behave as before, and a flip of the
+  checkbox takes hold at the next segment.
 
 - **The speech-concentration table lists every character with at least one
   word.** It showed only characters with 40 words or more, a display filter
@@ -2056,7 +2193,8 @@ First public release.
   HTML file per play / corpus, with an in-app methods panel.
 - **CLI** (`app.py`) — `analyze` (one play) and `corpus` (many) subcommands.
 
-[2.1.0]: https://github.com/s8stchro/SkeneGraph-Net/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/s8stchro/SkeneGraph-Net/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.1.0
 [2.1.0-rc.2]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.1.0-rc.2
 [2.1.0-rc.1]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.1.0-rc.1
 [2.0.0]: https://github.com/s8stchro/SkeneGraph-Net/releases/tag/v2.0.0

@@ -317,6 +317,227 @@ def test_the_figure_width_covers_its_caption_or_wraps_it():
     assert "y += CAPTION_ROW + (lines.length - 1) * CAPTION_LINE;" in js
 
 
+def test_one_node_size_in_every_network_view():
+    """Size was degree in the static graph and log2(words) in the dynamic
+    one, so a dot changed meaning when the reader scrubbed -- and inside a
+    segment, where the cast is a clique and every degree is |S_i| - 1, a
+    size read off degree says nothing.  Size is now the play-level degree
+    everywhere; speech is carried by the fill."""
+    from dashboard import _TEMPLATE
+    dyn = _TEMPLATE.split("function renderDynamicGraph")[1].split("\nfunction ")[0]
+    # One formula, read off a degree in the play: `degreeOf` is that degree,
+    # or the degree so far when the reader asks for it (see the size toggle).
+    assert "const radius = d => 3 + Math.sqrt(degreeOf(d)) * 2.8;" in dyn
+    assert "const degreeOf = d => cumulative ? (soFar[d.id] || 0) : d.degree;" in dyn
+    assert "Math.log2" not in dyn      # nothing sizes by a log any more
+    # The static graph's own formula, unchanged.
+    assert '.attr("r", d => 3 + Math.sqrt(d.degree) * 2.8)' in _TEMPLATE
+
+
+def test_the_word_tone_is_one_scale_for_the_whole_play():
+    """Fitted to the segment on screen, a tone would make every segment's
+    loudest speaker equally dark.  The maximum is taken over every segment
+    of every spine, model and aggregation state."""
+    from dashboard import _TEMPLATE
+    frame = _TEMPLATE.split("const WORD_TONE = ")[1].split("}})();")[0]
+    assert "DATA.segmentations" in frame and "spine.variants" in frame
+    # Four times the median, not the longest speech: see the comment there.
+    assert "anchor * 4" in frame
+    dyn = _TEMPLATE.split("function renderDynamicGraph")[1].split("\nfunction ")[0]
+    assert "wordTone(w)" in dyn
+    assert "d3.extent" not in dyn and "d3.max" not in dyn
+    # The heatmap shows the same quantity and now uses the same scale.
+    heat = _TEMPLATE.split("function renderHeatmap")[1].split("\nfunction ")[0]
+    assert "wordTone(d.words)" in heat
+    assert "redScale" not in _TEMPLATE
+
+
+def test_the_dynamic_graph_carries_a_key_beside_the_segment():
+    """The key sits in the controls row by the segment's description, not
+    over the nodes, which keep the static layout's positions; it shows only
+    while a segment is selected, and its numbers are in its label, so an
+    exported figure carries the scale and not just a gradient."""
+    from dashboard import _TEMPLATE
+    dyn = _TEMPLATE.split("function renderDynamicGraph")[1].split("\nfunction ")[0]
+    assert "showWordKey(!!seg);" in dyn
+    assert 'id="dyn-word-key" hidden' in _TEMPLATE
+    assert 'class="seg-key legend-inline"' in _TEMPLATE   # the exporter reads this
+    key = _TEMPLATE.split("function showWordKey")[1].split("\nfunction ")[0]
+    assert "WORD_TONE.anchor" in key and "WORD_TONE.top" in key
+    assert ">silent<" in _TEMPLATE and "text not transmitted" in _TEMPLATE
+
+
+def _cumulative(casts, one_body=()):
+    """The page's own cumulative-degree function, run in node."""
+    from dashboard import _TEMPLATE
+    from jsrun import page_function, run_node
+    return run_node(
+        page_function(_TEMPLATE, "cumulativeDegrees")
+        + "\nconst c = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        + "\nconst pairs = new Set(c.oneBody.map(p => p.join('|')));"
+        + "\nconst same = (a, b) => pairs.has(a + '|' + b) || pairs.has(b + '|' + a);"
+        + "\nprocess.stdout.write(JSON.stringify(cumulativeDegrees(c.casts, same)));",
+        {"casts": casts, "oneBody": [list(p) for p in one_body]})
+
+
+@needs_node
+def test_the_degree_so_far_accumulates_and_ends_at_the_play():
+    """Three segments: a with b, then a with c, then b with c.  Each
+    character's degree grows as the play introduces it to more of the cast,
+    and the last frame is the degree in the whole play."""
+    frames = _cumulative([["a", "b"], ["a", "c"], ["b", "c"]])
+    assert frames == [{"a": 1, "b": 1},
+                      {"a": 2, "b": 1, "c": 1},
+                      {"a": 2, "b": 2, "c": 2}]
+
+
+@needs_node
+def test_the_degree_so_far_never_falls():
+    """A partner met is not unmet: the measure is monotone, which is what
+    lets a growing node be read as the play widening a character's reach."""
+    casts = [["a", "b", "c"], ["a"], ["a", "d"], ["b", "c"], ["a", "b", "c", "d"]]
+    frames = _cumulative(casts)
+    for before, after in zip(frames, frames[1:]):
+        for who, deg in before.items():
+            assert after[who] >= deg, (who, before, after)
+
+
+@needs_node
+def test_a_collective_is_no_partner_of_its_own_parts():
+    """The same rule the static graph follows, so the last frame matches
+    it: the chorus and a semichorus of it share no edge."""
+    frames = _cumulative([["choros", "hemichorionA", "stranger"]],
+                         one_body=[("choros", "hemichorionA")])
+    assert frames[-1] == {"choros": 1, "hemichorionA": 1, "stranger": 2}
+
+
+def _dwell(words):
+    """The page's own dwell factors, run in node."""
+    from dashboard import _TEMPLATE
+    from jsrun import page_function, run_node
+    consts = "const DWELL_FLOOR = 0.25, DWELL_CEILING = 4;\n"
+    return run_node(
+        consts + page_function(_TEMPLATE, "dwellFactors")
+        + "\nconst w = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        + "\nprocess.stdout.write(JSON.stringify(dwellFactors(w)));",
+        words)
+
+
+@needs_node
+def test_a_segment_is_held_in_proportion_to_its_words():
+    """Twice the words, twice the time on screen, inside the clamp."""
+    f = _dwell([100, 200, 300])
+    assert f[1] == pytest.approx(2 * f[0])
+    assert f[2] == pytest.approx(3 * f[0])
+
+
+@needs_node
+def test_the_pacing_leaves_a_playthrough_the_same_length():
+    """The factors are divided by their own mean, so the pace slider still
+    reads as the average seconds a segment is held."""
+    for words in ([100, 200, 300], [0, 5, 4000, 60, 66, 1, 900], [7] * 4):
+        f = _dwell(words)
+        assert sum(f) / len(f) == pytest.approx(1.0)
+
+
+@needs_node
+def test_no_segment_flashes_past_or_stalls():
+    """A doorway segment with no words is still seen and a very long one
+    does not stall: nothing is held for less than a quarter of the mean
+    proportion or more than four times it, so the briefest and the longest
+    stand at most sixteen to one however far the words themselves run."""
+    hits_both = _dwell([0, 100, 100, 100, 10000])    # 0 and 4.9x the mean
+    assert max(hits_both) / min(hits_both) == pytest.approx(16.0)
+    for words in ([0, 66, 180, 3075], [1, 2, 3, 5000], [0] * 9 + [600]):
+        f = _dwell(words)
+        assert max(f) / min(f) <= 16 + 1e-9
+        assert f.index(max(f)) == words.index(max(words))   # longest held longest
+
+
+@needs_node
+def test_a_play_without_words_is_paced_evenly():
+    """Nothing to divide by: every segment keeps the slider's interval."""
+    assert _dwell([0, 0, 0]) == [1, 1, 1]
+
+
+def test_the_granularity_chart_reads_two_spines_and_hides_without_them():
+    """It plots sd segments per middle-seq segment, so it must ask for
+    those spines by name rather than follow the segmentation tabs, and a
+    corpus that has only one of them must not show an empty panel."""
+    from corpus_dashboard import _TEMPLATE as T
+    assert 'id="granularity-chart"' in T and 'id="granularity-panel"' in T
+    assert 'const GRANULARITY_SPINES = ["sd", "middle-seq"];' in T
+    assert ('granPanel.style.display = HAS_GRANULARITY ? "" : "none";') in T
+    assert '(s, p) => segCount(p, "middle-seq")' in T
+    assert "(s, p) => sdPerMiddle(p)" in T
+    # Tone: the median, over a domain fixed for the whole corpus.
+    assert 'value: (s, p) => medianSegWords(p, "sd") || 0,' in T
+    assert "domain: [0, SD_WORDS_TOP]," in T
+    # A figure of it must not claim the active spine.
+    assert 'bits[1] = "sd and middle-seq segmentations";' in T
+
+
+def test_a_scatter_accessor_can_reach_a_play_not_only_its_block():
+    """Every accessor and the tone reader take (block, play); without the
+    play, a chart could only ever see the active segmentation."""
+    from corpus_dashboard import _TEMPLATE as T
+    assert "x: accX(segOf(p), p), y: accY(segOf(p), p)" in T
+    assert "toneFor(tone.value(segOf(d.p), d.p))" in T
+    assert "function segOf(p, spine)" in T
+    assert "(p.segmentations || {{}})[spine || STATE.seg]" in T
+
+
+@pytest.mark.slow
+def test_the_granularity_chart_plots_what_the_payload_says(demo_path, tmp_path):
+    """The ratio and the tone come from the payload's own counts, so the
+    page cannot drift from the data it ships."""
+    out = tmp_path / "granularity"
+    proc = _run_app("corpus", str(demo_path), "--seg", "all", "--out", str(out))
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    data = _dashboard_data(out / "corpus_dashboard.html")
+    seen = 0
+    for play in data["plays"]:
+        spines = play.get("segmentations", {})
+        if not {"sd", "middle-seq"} <= spines.keys():
+            continue
+        sd, mid = spines["sd"], spines["middle-seq"]
+        assert sd["num_segments"] == len(sd["words_per_segment"])
+        assert sd["num_segments"] > 0 and mid["num_segments"] > 0
+        seen += 1
+    assert seen, "no play carried both spines, so the chart would be empty"
+
+
+def test_the_pacing_toggle_is_wired_to_the_playback():
+    from dashboard import _TEMPLATE
+    assert 'id="pace-by-length"' in _TEMPLATE
+    assert "paceByLength: false," in _TEMPLATE                 # off on load
+    assert "STATE.paceByLength = e.target.checked;" in _TEMPLATE
+    # Chained timeouts, so each segment can set its own dwell.
+    assert "STATE.playTimer = setTimeout(tick, dwellMs());" in _TEMPLATE
+    assert "setInterval(tick" not in _TEMPLATE
+    assert "clearInterval(STATE.playTimer)" not in _TEMPLATE
+
+
+def test_the_size_toggle_is_wired_and_named_in_the_caption():
+    from dashboard import _TEMPLATE
+    assert 'id="cumulative-size"' in _TEMPLATE
+    assert "cumulativeSize: false," in _TEMPLATE          # off on load
+    dyn = _TEMPLATE.split("function renderDynamicGraph")[1].split("\nfunction ")[0]
+    assert "const cumulative = STATE.cumulativeSize && seg;" in dyn
+    assert "3 + Math.sqrt(degreeOf(d)) * 2.8" in dyn
+    prov = _TEMPLATE.split("function figureProvenance")[1].split("\nfunction ")[0]
+    assert 'bits.push("size: degree so far")' in prov
+
+
+def test_a_key_the_page_hides_reaches_no_figure():
+    """The dynamic graph's key is markup whether or not a segment is
+    selected; with none, the fills are the roles and the key is hidden."""
+    from figure_export import figure_export_js
+    collector = figure_export_js().split("const legend = Array.from")[1].split("return {")[0]
+    assert "getBoundingClientRect()" in collector
+    assert "r.width > 0 && r.height > 0" in collector
+
+
 def test_the_heatmap_waits_for_a_container_with_a_width():
     """With no width the plot area is negative and every cell was drawn at a
     negative width: on a page rendered in a hidden window, some 4,000

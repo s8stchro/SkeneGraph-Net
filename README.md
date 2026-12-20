@@ -2,15 +2,22 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20548973.svg)](https://doi.org/10.5281/zenodo.20548973)
 
+**[See the dashboards](https://s8stchro.github.io/SkeneGraph-Net/)** — this
+release's corpus dashboard for the eleven Aristophanic comedies, and the two
+sample plays in full, in a browser, with nothing to install.
+
 Network-analysis application for TEI/XML-encoded drama, modelled on the
 [DraCor API](https://dracor.org/doc/api) and departing from it on four
 methodological points:
 
 1. **Three segmentation methods** (DraCor uses one):
-   * `sd`   — stage directions: a new segment opens at every `<move>` that
-     changes who is on stage (an entrance, an exit, an assertion of presence,
-     or a collective merging or splitting). A crossing, and a change of state
-     such as a figure becoming visible, leave the segment as it is.
+   * `sd`   — stage directions: a new segment opens at every `<stage>` holding
+     at least one `<move>` that changes who is on stage (an entrance, an exit,
+     an assertion of presence, or a collective merging or splitting). One
+     segment per such `<stage>`, however many moves it holds: the encoder
+     groups moves into one `<stage>` to say they are one beat. A crossing, and
+     a change of state such as a figure becoming visible, leave the segment as
+     it is.
    * `middle-seq` — one segment per `<milestone unit="middle-seq">` (the "scene" level)
    * `large-seq` — one segment per `<milestone unit="large-seq">` (the "macro-structure" / act level)
 

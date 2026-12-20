@@ -244,6 +244,12 @@ _JS = """<script>
     // figure, so it travels as label-only.
     const legend = Array.from(
       panel.querySelectorAll(".legend > span, .legend-inline > span"))
+      // A key the page is not showing -- the dynamic graph's, with no
+      // segment selected -- belongs in no figure of it.
+      .filter(function (span) {
+        const r = span.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })
       .map(function (span) {
         const sw = span.querySelector('[class*="swatch"]');
         const label = (span.textContent || "").replace(/\\s+/g, " ").trim();

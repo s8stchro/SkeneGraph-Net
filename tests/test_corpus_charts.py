@@ -105,7 +105,8 @@ def test_a_play_is_highlighted_not_recoloured(html):
     and the dots' fill is never the reader's to set."""
     assert "PLAY_COLOR_PALETTE" not in html and "playColor" not in html
     assert "highlight-rings" in html
-    assert '.attr("fill",   d => toneFor ? toneFor(tone.value(segOf(d.p))) : "var(--accent)")' in html
+    assert ('.attr("fill",   d => toneFor ? toneFor(tone.value(segOf(d.p), d.p))'
+            ' : "var(--accent)")') in html
     assert 'id="clear-highlights"' in html
 
 

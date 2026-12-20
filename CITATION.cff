@@ -8,8 +8,8 @@ authors:
     email: schronopoulos@gmail.com
     affiliation: "University of Ioannina, Department of Philology"
     orcid: "https://orcid.org/0009-0001-9153-3966"
-version: "2.0.0"
-date-released: 2026-11-11
+version: "2.1.0"
+date-released: 2026-12-20
 license: Apache-2.0
 repository-code: "https://github.com/s8stchro/SkeneGraph-Net"
 url: "https://github.com/s8stchro/SkeneGraph-Net"
@@ -25,7 +25,8 @@ abstract: >-
   SkeneGraph-Net is a network-analysis application for TEI/XML-encoded drama,
   modelled on the DraCor API and departing from it on four
   methodological axes.  (1) Three segmentation methods — stage directions
-  (a new segment after every <move>), middle sequences (the scene level), and large
+  (a new segment at every stage-direction element that changes who is on
+  stage), middle sequences (the scene level), and large
   sequences (the act / macro-structure level) — instead of DraCor's single scene-based
   segmentation.  (2) Three network models spanning two orthogonal axes: the
   node set (whether play-level mute characters are admitted) and the segment
@@ -40,6 +41,10 @@ abstract: >-
   Gephi-renderable GEXF with <spells>, alongside the static aggregate.  Each
   methodological choice is exposed explicitly in the accompanying dashboards
   to support data-assisted — rather than data-driven — philological reading.
+  Files encoded for DraCor are read as well, with DraCor's own segments and
+  its co-speaking network, so a play can be analysed as either infrastructure
+  defines it; the application runs from the command line or from a window
+  that needs no console.
 keywords:
   - TEI
   - Greek drama

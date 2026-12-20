@@ -50,10 +50,19 @@ _HTML = r"""<div class="methods-content">
     <p><b>Segmentation</b> (tabs):</p>
     <ul>
       <li><b>stage directions</b> (<code>sd</code>) &mdash; a segment opens at
-      each $\langle\mathrm{stage}\rangle$ containing a move that changes who is
-      on stage: <code>entrance</code>, <code>exit</code>,
+      each $\langle\mathrm{stage}\rangle$ holding at least one move that
+      changes who is on stage: <code>entrance</code>, <code>exit</code>,
       <code>onStage</code>, <code>merge</code>, <code>split</code>
-      (&sect;9).</li>
+      (&sect;9).  One segment per such
+      $\langle\mathrm{stage}\rangle$, whatever the number of moves inside
+      it, which all take effect at that one boundary: grouping moves in
+      one $\langle\mathrm{stage}\rangle$ is how the encoder says they are
+      a single beat, and the same events set in adjacent ones would open a
+      segment each.  In <i>Lysistrata</i> 70 such moves sit in 64
+      $\langle\mathrm{stage}\rangle$s, five of them holding more than one.
+      The empty <code>&lt;move type="onStage"/&gt;</code> that closes a
+      play stays in the segment the final exit opened, both describing an
+      empty stage, so the spine has 63.</li>
       <li><b>large sequences</b> &mdash; one segment per
       <code>&lt;milestone unit="large-seq"/&gt;</code> (act level).</li>
       <li><b>middle sequences</b> &mdash; one segment per
@@ -445,7 +454,40 @@ _HTML = r"""<div class="methods-content">
       <b>DCR &times; $\sigma$</b> (Fischer et al. 2017, Figs. 8&ndash;9) and
       <b>effective speakers &times; average degree</b>: one dot per play,
       under the active segmentation, model and aggregation state.  Effective
-      speakers does not change with segmentation or model (&sect;4).</p>
+      speakers does not change with segmentation or model (&sect;4).  The
+      granularity chart below is the exception: it holds two spines
+      against each other.</p>
+    </article>
+
+    <article class="metric">
+      <h4>segment granularity</h4>
+      <p>One dot per play: the number of middle-seq segments against
+      $n_{\mathrm{sd}} / n_{\mathrm{mid}}$, the mean number of
+      stage-direction segments for each middle-seq segment, with the
+      median words a stage-direction segment holds in the dot's tone.
+      The two spines cut the same text independently rather than one
+      nesting inside the other, so the quantity is a ratio of the two
+      counts, and a play at 2.5 has middle-seq segments holding two or
+      three stage events apiece on average, not every one of them.  Alone among the
+      charts it reads two spines at once, so the segmentation tabs do not
+      move it; the model and the aggregation do, since both change what
+      counts as a segment boundary.  A corpus that lacks either spine does
+      not show the panel.</p>
+      <p>The ratio is plotted rather than the words a segment holds on
+      average because the average is an identity: a segment holds
+      $W / n$ words by definition, so a chart of that against $n$ would
+      draw the curve $W = \bar{w} \cdot n$ once per play.  Over the eleven
+      comedies, whose lengths differ by half while their stage-direction
+      counts differ threefold, $\log n$ alone accounts for 90% of the
+      variance in $\log \bar{w}$ on that spine.  A play's length cancels
+      out of the ratio.  The tone is the median and not the mean because a
+      segment's words are badly skewed: <i>Acharnians</i> holds a mean of
+      78 words a segment against a median of 34, <i>Frogs</i> 317 against
+      161.  Its scale is fixed over every play, model and aggregation
+      state, so a tone means the same number of words wherever it is read:
+      the power of two nearest the longest median anywhere in the corpus,
+      which for the eleven comedies is 128.  A play above it takes the
+      darkest tone, and the key says so with a $\ge$.</p>
     </article>
 
     <article class="metric">
@@ -549,10 +591,76 @@ _HTML = r"""<div class="methods-content">
 
     <article class="metric">
       <h4>dynamic graph</h4>
-      <p>With no segment selected, as the static graph.  With segment $i$
-      selected, the graph is the clique on $S_i$ (less any collective&ndash;part
-      pair, as in $G$) and size encodes $v$'s words in the segment:</p>
-      <p>$$r = 3 + 1.5\log_2 \bigl(1 + \mathit{words}_v(i)\bigr)$$</p>
+      <p>Size is $\deg(v)$ <b>in the play's graph $G$</b>, by the formula
+      above, whichever segment is selected: a node keeps the size it has in
+      the static graph, and scrubbing does not alter it.  Two characters on
+      stage together therefore differ in size, by what each is in the play
+      as a whole.</p>
+      <p>Not their degree within the segment, which carries nothing: with
+      segment $i$ selected the graph is the clique on $S_i$ (less any
+      collective&ndash;part pair, as in $G$), so every character present has
+      the same degree $|S_i| - 1$, and a size read off it would say no more
+      than the number of nodes already does.  What varies within a segment is
+      speech, and the fill carries it: grey where a character stands silent,
+      the hatch of &sect;10 where the segment gives them a
+      $\langle\mathrm{sp}\rangle$ whose text is not transmitted, and
+      otherwise the heatmap's ramp over their words in the segment,</p>
+      <p>$$t = \min\Bigl(1, \sqrt{\mathit{words}_v(i) / 4m}\Bigr)$$</p>
+      <p>$m$ is the median of $\mathit{words}_u(j)$ over every segment of
+      every spine, model and aggregation state of the play in which $u$
+      speaks, rounded to a power of two, so a tone means the same number of
+      words in all of them.  The frame ends at $4m$ rather than at the
+      longest speech, which in these plays is a thousand words and more
+      against a median of some seventy, and would leave almost every speech
+      in the palest part of the ramp; a speech past $4m$ is drawn at the top
+      of it.  Since the scale is a square root, $m$ falls at the middle.  A
+      character not on stage in the segment is faded out.  The key stands
+      beside the segment's description above the chart, reading
+      $0 - m - 4m$, with the two states that are no quantity.</p>
+      <p class="note">With no segment selected the panel shows the play
+      entire, and the fill is the role, as in the static graph above.</p>
+    </article>
+
+    <article class="metric">
+      <h4>dynamic graph: size by the degree so far</h4>
+      <p>A checkbox in the panel's header, <b>size: degree so far</b>, reads
+      the size off the play up to the segment selected instead of the whole
+      of it.  Let $G_{\le i}$ be the graph over segments $1 \ldots i$, built
+      exactly as $G$ is &mdash; each segment's cast joined into a clique,
+      less the pairs a collective forms with its own parts.  Then</p>
+      <p>$$r = 3 + 2.8\sqrt{\deg_{G_{\le i}}(v)}$$</p>
+      <p>A node therefore grows as the play brings its character together
+      with more of the cast, and never shrinks: a partner met is not unmet.
+      At the last segment $G_{\le i}$ is $G$, so the sizes end where the
+      static graph has them.  Off by default; an exported figure's caption
+      records which of the two was in force.</p>
+      <p class="note">This is the <i>dynamic cumulative</i> network of
+      Labatut &amp; Bost (2019, &sect;5.2.1): the graph for a moment in the
+      narrative is built from the narrative up to that moment rather than
+      from that moment alone.  Xanthos, Pante, Rochat &amp; Grandjean (DH
+      2016) draw Moli&egrave;re this way; Min &amp; Park (CompleNet 2016)
+      read plot phases off the degree and strength of such a network.</p>
+      <p class="note">A second checkbox, <b>pace: by length</b>, governs
+      playback rather than the drawing: with it on, a segment is held on
+      screen in proportion to its words instead of for the same time as
+      every other, as the timeline strip already gives each segment a
+      width in proportion to its words.  A segment's factor is
+      $w_i / \bar{w}$, clamped to $[\tfrac14, 4]$ and then divided by the
+      mean of the clamped factors, so the slider still reads as the
+      average seconds a segment is held and a playthrough takes as long
+      either way.  The clamp earns its place on the stage-direction spine,
+      where 3% of segments have no words at all and the longest runs to
+      nearly ten times its play's mean.</p>
+
+      <p class="note">The third possibility, a window of the last $k$
+      segments, is not offered.  A window is a union of cliques, so while
+      the same people hold the stage every one of them has met every other
+      and all the sizes are equal again: over the eleven comedies a window
+      of three stage-direction segments leaves 71% of the frames with one
+      size for every node, one of five 51%, and a window wide enough to
+      vary (thirteen segments) agrees with the degree in the play at
+      $\rho = 0.75$, which is close to drawing that degree in the first
+      place.  The cumulative graph leaves 15% of frames flat.</p>
     </article>
   </section>
 
@@ -616,9 +724,10 @@ _HTML = r"""<div class="methods-content">
         $\langle\mathrm{sp}\rangle$;</li>
         <li><b>red hatch</b> &mdash; given only speeches whose text is lost
         (e.g. the &Chi;&Omicron;&Rho;&Omicron;&Upsilon; interludes);</li>
-        <li><b>red ramp</b> &mdash; words spoken, square-root scaled
-        (<code>d3.scaleSqrt</code>) from <code>#fcbba1</code> to
-        <code>#a50f15</code> against the largest cell of the matrix.</li>
+        <li><b>red ramp</b> &mdash; words spoken, from <code>#fcbba1</code>
+        to <code>#a50f15</code> on the play's own scale (&sect;8): square
+        root, ending at four times the median speech-in-a-segment, the same
+        scale the dynamic graph tones its nodes by.</li>
       </ul>
       <p>Beside the matrix: the number of cells in each state, and two edge
       counts read off the visible matrix &mdash; pairs coloured together in
@@ -645,9 +754,9 @@ _HTML = r"""<div class="methods-content">
       <h4>interaction</h4>
       <p>Clicking a cell selects its segment in the dynamic graph, the
       segments table, the timeline and the heatmap.  Under the speaking models
-      the mute rows are absent and the ramp is rescaled; on the
-      stage-direction segmentation the merged spines (&sect;9) give fewer
-      columns.</p>
+      the mute rows are absent; on the stage-direction segmentation the merged
+      spines (&sect;9) give fewer columns.  The ramp does not move with the
+      view: a red means the same number of words in every one of them.</p>
     </article>
   </section>
 

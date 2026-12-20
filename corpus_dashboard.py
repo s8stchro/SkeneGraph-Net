@@ -540,7 +540,7 @@ main {{ padding: 12px 16px; }}
 .metrics-list dd .alt {{ display: block; font-size: 11px; font-weight: 400;
   color: #999; margin-top: -1px; }}
 #sizing-chart, #scaling-chart, #typology-chart,
-#esp-avgdeg-chart {{
+#esp-avgdeg-chart, #granularity-chart {{
   width: 100%; height: 360px; }}
 #composition-chart {{ width: 100%; height: 360px; }}
 #chorus-beat-chart {{ width: 100%; display: block; }}
@@ -648,6 +648,7 @@ td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
 .panel.graph.chart-fullscreen #scaling-chart,
 .panel.graph.chart-fullscreen #typology-chart,
 .panel.graph.chart-fullscreen #esp-avgdeg-chart,
+.panel.graph.chart-fullscreen #granularity-chart,
 .panel.graph.chart-fullscreen #composition-chart {{
   width: 100%; height: calc(100vh - 270px); max-width: none; }}
 /* Chorus-beat chart: set its own height in JS (rows × rowH), but let
@@ -801,6 +802,12 @@ text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans
       </h3>
       <svg id="esp-avgdeg-chart"></svg>
     </div>
+    <div class="panel graph" id="granularity-panel">
+      <h3>Segment granularity
+        <span class="hint">mean stage-direction segments per middle-seq segment (sd count &divide; middle-seq count) &middot; both spines at once, so the segmentation tabs do not move it</span>
+      </h3>
+      <svg id="granularity-chart"></svg>
+    </div>
   </div>
 
   <div class="panel graph">
@@ -931,6 +938,11 @@ function figureProvenance(panel) {{
   if (panel && panel.querySelector("#beat-multiples")) {{
     bits.push(STATE.beatXMode === "word" ? "x-axis: word position"
                                          : "x-axis: transition index");
+  }}
+  // The granularity chart holds two spines against each other, so naming
+  // the active one would misdescribe it.
+  if (panel && panel.querySelector("#granularity-chart")) {{
+    bits[1] = "sd and middle-seq segmentations";
   }}
   // Coloured by average degree, the dots' fill is data; a figure must say so.
   if (panel && panel.querySelector("#sizing-chart") && STATE.toneByDegree) {{
@@ -1078,14 +1090,16 @@ function median(xs) {{
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }}
-function segOf(p) {{
-  // Active segmentation block for the currently-selected network model.
+function segOf(p, spine) {{
+  // Segmentation block for the currently-selected network model: the
+  // active spine, or the one named -- the granularity chart below holds
+  // two spines against each other and so asks for them by name.
   // Each non-default mode (p-speaking, s-speaking) lives in a parallel
   // sub-dict on the segmentation entry, with the same field shape as
   // the top-level (stage-mode) fields, so every consumer below (KPI,
   // scatter, bar chart, table, beat charts) works without case-splits.
   // Missing sub-dicts fall back to the top-level stage view.
-  const base = (p.segmentations || {{}})[STATE.seg];
+  const base = (p.segmentations || {{}})[spine || STATE.seg];
   if (!base) return null;
   const m = STATE.muteMode || "full";
   let block = base;
@@ -1357,6 +1371,56 @@ const DEGREE_ANCHOR = (function() {{
   return Math.pow(2, Math.round(Math.log2(median(ks))));
 }})();
 
+// ------------------------------------------------- segment granularity
+// How finely each spine cuts a play, and how the two finest cuts stand to
+// each other.  A play's length cancels out of the ratio, which is why it
+// is plotted and the mean words a segment holds is not: mean = W / n
+// exactly, so a chart of mean against n would draw the hyperbola W = mean
+// x n once per play -- and over the eleven comedies, whose lengths differ
+// by half while their stage-direction counts differ threefold, log n
+// alone accounts for 90% of the variance in the log mean.
+const GRANULARITY_SPINES = ["sd", "middle-seq"];
+const HAS_GRANULARITY = GRANULARITY_SPINES.every(m => AVAILABLE_MODES.includes(m));
+function segCount(p, spine) {{
+  const b = segOf(p, spine);
+  return b && typeof b.num_segments === "number" ? b.num_segments : null;
+}}
+function sdPerMiddle(p) {{
+  const sd = segCount(p, "sd"), mid = segCount(p, "middle-seq");
+  return (sd && mid) ? sd / mid : null;
+}}
+// The median, not the mean: a segment's words are badly skewed -- over the
+// corpus Acharnians holds a mean of 78 against a median of 34, Frogs 317
+// against 161 -- so a mean would report one long segment, not the usual one.
+function medianSegWords(p, spine) {{
+  const b = segOf(p, spine);
+  const w = (b && b.words_per_segment) || [];
+  return w.length ? median(w) : null;
+}}
+// Fixed across every view, as the tone scales are: taken over every play
+// and every model and aggregation state, so a tone means the same number
+// of words wherever it is read.  The nearest power of two to the longest
+// median, not the next one above it: over the eleven comedies the longest
+// is 148 words and a top of 256 would hold every dot of every view in the
+// lower half of the ramp, where a top of 128 spreads the default view
+// across nearly all of it and clamps the four values above -- which the
+// key marks with a "greater than or equal to" wherever they are on screen.
+const SD_WORDS_TOP = (function() {{
+  const meds = [];
+  for (const p of DATA.plays || []) {{
+    const base = (p.segmentations || {{}})["sd"];
+    if (!base) continue;
+    for (const b of [base, base["p-speaking"], base["s-speaking"]]) {{
+      for (const v of [b, b && b.agg]) {{
+        const w = (v && v.words_per_segment) || [];
+        if (w.length) meds.push(median(w));
+      }}
+    }}
+  }}
+  if (!meds.length) return 128;
+  return Math.pow(2, Math.round(Math.log2(Math.max(...meds))));
+}})();
+
 // -------------------------------------------------------------------- scatter helpers
 //   `extras` (optional) is called as extras(svg, x, y, ps, geom) after the
 //   axes and median crosshair are drawn but before the dots, so background
@@ -1377,7 +1441,7 @@ function drawScatter(selector, accX, accY, labelX, labelY, extras, opts) {{
   const M = {{top: 16, right: 18, bottom: 36, left: 50}};
   // The plays on screen, which are also the plays the median crosshair is
   // computed from: activePlays() = selectedPlays.
-  const ps = activePlays().map(p => ({{p, x: accX(segOf(p)), y: accY(segOf(p))}}))
+  const ps = activePlays().map(p => ({{p, x: accX(segOf(p), p), y: accY(segOf(p), p)}}))
                           .filter(d => d.x != null && d.y != null && !Number.isNaN(d.x) && !Number.isNaN(d.y));
   if (!ps.length) return;
 
@@ -1494,7 +1558,7 @@ function drawScatter(selector, accX, accY, labelX, labelY, extras, opts) {{
     .attr("cx", d => x(d.x) + (d._dx || 0))
     .attr("cy", d => y(d.y) + (d._dy || 0))
     .attr("r", dotR)
-    .attr("fill",   d => toneFor ? toneFor(tone.value(segOf(d.p))) : "var(--accent)")
+    .attr("fill",   d => toneFor ? toneFor(tone.value(segOf(d.p), d.p)) : "var(--accent)")
     .attr("stroke", "white")
     .attr("stroke-width", isBig ? 1.8 : 1.2)
     .on("click", (_, d) => {{ if (d.p.dashboard_href) window.location.href = d.p.dashboard_href; }});
@@ -1515,7 +1579,7 @@ function drawScatter(selector, accX, accY, labelX, labelY, extras, opts) {{
     return playName(d.p) + "\\n" +
            labelX + " = " + fmt(d.x) + "\\n" +
            labelY + " = " + fmt(d.y) +
-           (tone ? "\\n" + tone.title + " = " + fmt(tone.value(segOf(d.p))) : "");
+           (tone ? "\\n" + tone.title + " = " + fmt(tone.value(segOf(d.p), d.p)) : "");
   }});
 
   // Tone legend, top right: a bar over the whole tone range, continuous as
@@ -1545,7 +1609,7 @@ function drawScatter(selector, accX, accY, labelX, labelY, extras, opts) {{
       .attr("width", barW).attr("height", barH)
       .attr("fill", `url(#${{gid}})`).attr("stroke", "#bbb").attr("stroke-width", 0.5);
     // A dot beyond either end takes that end's tone; the end then says so.
-    const vals = ps.map(d => tone.value(segOf(d.p)));
+    const vals = ps.map(d => tone.value(segOf(d.p), d.p));
     const below = vals.some(v => v < lo), above = vals.some(v => v > hi);
     tone.legend.forEach(v => {{
       lg.append("line").attr("x1", xOf(v)).attr("x2", xOf(v))
@@ -2244,6 +2308,26 @@ function render() {{
     s => (s.speech_distribution || {{}}).effective_speakers || 0,
     s => s.averageDegree,
     "effective speakers", "average degree");
+  // Segment granularity.  The one chart that reads two spines at once, so
+  // it answers to the model and the aggregation but not to the
+  // segmentation tabs; a corpus without both spines does not get it.
+  const granPanel = document.getElementById("granularity-panel");
+  if (granPanel) granPanel.style.display = HAS_GRANULARITY ? "" : "none";
+  if (HAS_GRANULARITY) {{
+    drawScatter("#granularity-chart",
+      (s, p) => segCount(p, "middle-seq"),
+      (s, p) => sdPerMiddle(p),
+      "middle-seq segments",
+      "mean stage-direction segments per middle-seq segment",
+      null,
+      {{tone: {{
+        value: (s, p) => medianSegWords(p, "sd") || 0,
+        domain: [0, SD_WORDS_TOP],
+        legend: [0, SD_WORDS_TOP / 2, SD_WORDS_TOP],
+        caption: "median words per sd segment",
+        title: "median words per sd segment",
+      }}}});
+  }}
   renderComposition();
   renderBeatMultiples();
   renderChorusBeat();

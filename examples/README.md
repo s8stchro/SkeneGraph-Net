@@ -57,5 +57,6 @@ that covers the SkeneGraph-Net **software**. If you redistribute the files or
 derivatives of them, attribute Perseus and the editor and keep the ShareAlike
 terms.
 
-The samples are drawn from the wider SkeneGraph corpus, published separately:
-<https://zenodo.org/records/18505804>.
+The samples are drawn from the SkeneGraph corpus of Aristophanes' comedies,
+which is not yet deposited separately; each file's `<teiHeader>` records its
+own provenance in full.
